@@ -366,6 +366,66 @@ try {
   const susAdmin = await rpc('get_suspicious_activity', [30]);
   ok('admin sees cross-section shared devices', susAdmin.devices.length === 1 && susAdmin.devices[0].accounts.length === 2);
 
+  // --- CR/LR self-service: timetable and notices -----------------------------
+  await asPostgres();
+  const foreignSlot = await one(
+    `insert into public.timetable_slots (section_id, subject_id, day_of_week, period_no, start_time, end_time, room)
+     values ($1, $2, 1, 1, '09:00', '10:00', 'LH-201') returning id`,
+    [ID.sectionB, ID.subB1],
+  );
+
+  await become('authenticated', ID.crA);
+  const newSubject = await rpc('rep_save_subject', [null, 'Software Engineering', 'CS299', 'Dr. Test']);
+  ok('CR adds a subject to own section', newSubject.code === 'CS299' && newSubject.section_id === ID.sectionA, JSON.stringify(newSubject));
+  const editedSubject = await rpc('rep_save_subject', [newSubject.id, 'Software Engineering II', 'CS299', null]);
+  ok('CR edits a subject in own section', editedSubject.name === 'Software Engineering II' && editedSubject.faculty_name === null);
+  await deny(`select public.rep_save_subject($1, 'Bad', 'bad code', null)`, [newSubject.id], /subject code/i, 'CR subject code is validated');
+  await deny(`select public.rep_save_subject($1, 'Hijack', 'CS777', null)`, [ID.subB1], /not found in your section/i, 'CR cannot edit another section subject');
+
+  const newSlot = await rpc('rep_save_timetable_slot', [null, newSubject.id, 6, 5, '14:00', '15:00', 'LH-303']);
+  ok('CR adds a timetable period to own section', newSlot.period_no === 5 && newSlot.day_of_week === 6 && newSlot.room === 'LH-303', JSON.stringify(newSlot));
+  await deny(`select public.rep_save_timetable_slot(null, $1, 6::smallint, 5::smallint, '15:00', '16:00', null)`, [newSubject.id], /already has a class/i, 'CR cannot double-book a period');
+  await deny(`select public.rep_save_timetable_slot(null, $1, 6::smallint, 6::smallint, '16:00', '15:00', null)`, [newSubject.id], /end time must be after/i, 'CR slot end time must follow start time');
+  await deny(`select public.rep_save_timetable_slot(null, $1, 6::smallint, 6::smallint, '14:00', '15:00', null)`, [ID.subB1], /active subject from your section/i, 'CR cannot schedule another section subject');
+  await deny(`select public.rep_save_timetable_slot($1, $2, 1::smallint, 2::smallint, '10:00', '11:00', null)`, [foreignSlot.id, ID.subA1], /not found in your section/i, 'CR cannot edit another section slot');
+  await deny(`select public.rep_delete_timetable_slot($1)`, [foreignSlot.id], /not found in your section/i, 'CR cannot delete another section slot');
+
+  await become('authenticated', ID.lrA);
+  const lrEdited = await rpc('rep_save_timetable_slot', [newSlot.slot_id, newSubject.id, 6, 5, '14:15', '15:15', 'LH-304']);
+  ok('LR has equal rights to edit the section timetable', lrEdited.slot_id === newSlot.slot_id && lrEdited.room === 'LH-304');
+  const lrSubject = await rpc('rep_save_subject', [newSubject.id, 'Software Engineering II', 'CS299', 'Prof. LR']);
+  ok('LR has equal rights to edit section subjects', lrSubject.faculty_name === 'Prof. LR');
+
+  await become('authenticated', ID.s1);
+  await deny(`select public.rep_save_subject(null, 'Student Subject', 'CS888', null)`, [], /Only a CR or LR/i, 'student cannot add subjects');
+  await deny(`select public.rep_send_notice('Hello', 'Student notice')`, [], /Only a CR or LR/i, 'student cannot send notices');
+
+  await become('authenticated', ID.crA);
+  const sent = await rpc('rep_send_notice', ['Class cancelled', 'Period 2 is cancelled tomorrow.']);
+  ok('CR sends a notice to section students', sent.recipients === 2 && Boolean(sent.notice_id), JSON.stringify(sent));
+  await deny(`select public.rep_send_notice('Hi', 'Too short title')`, [], /3-120/i, 'notice title length is validated');
+  await asPostgres();
+  const noticeRows = await q(`select profile_id, type, title, body, link, data from public.notifications where data ->> 'notice_id' = $1 order by profile_id`, [sent.notice_id]);
+  ok('notice fans out only to current section students', noticeRows.length === 2 && noticeRows.some((r) => r.profile_id === ID.s1) && noticeRows.some((r) => r.profile_id === ID.s2) && noticeRows.every((r) => r.type === 'general' && r.link === '/notifications'), JSON.stringify(noticeRows));
+  ok('notice body and metadata are stored', noticeRows[0].title === 'Class cancelled' && noticeRows[0].data.section_id === ID.sectionA);
+
+  await become('authenticated', ID.crB);
+  const otherNotices = await q(`select id from public.section_notices`);
+  ok('CR B cannot see section A notices', otherNotices.length === 0, JSON.stringify(otherNotices));
+  await deny(`select public.rep_delete_timetable_slot($1)`, [newSlot.slot_id], /not found in your section/i, 'CR B cannot delete section A slot');
+
+  await become('authenticated', ID.s1);
+  const studentNotices = await q(`select id from public.section_notices`);
+  ok('students cannot read the section notice table directly', studentNotices.length === 0);
+  const studentInbox = await q(`select id from public.notifications where profile_id = $1 and type = 'general'`, [ID.s1]);
+  ok('student receives the notice in notifications', studentInbox.length === 1);
+
+  await become('authenticated', ID.crA);
+  const removed = await rpc('rep_delete_timetable_slot', [newSlot.slot_id]);
+  ok('CR removes a slot from own section', removed.deleted === true);
+  await asPostgres();
+  await q(`delete from public.timetable_slots where id = $1`, [foreignSlot.id]);
+
   // --- Admin tools -----------------------------------------------------------
   await become('authenticated', ID.crA);
   await deny(`select public.admin_create_section('IT-B', 2, 'IT')`, [], /only the admin/i, 'CR cannot create sections');

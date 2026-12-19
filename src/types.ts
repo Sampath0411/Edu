@@ -69,6 +69,42 @@ export interface Holiday {
   title: string;
 }
 
+export interface SectionNotice {
+  id: string;
+  section_id: string;
+  author_id: string | null;
+  title: string;
+  body: string;
+  created_at: string;
+}
+
+export interface RepSavedSubject {
+  id: string;
+  section_id: string;
+  name: string;
+  code: string;
+  faculty_name: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface RepSavedSlot {
+  slot_id: string;
+  section_id: string;
+  subject_id: string;
+  day_of_week: number;
+  period_no: number;
+  start_time: string;
+  end_time: string;
+  room: string | null;
+}
+
+export interface RepNoticeResult {
+  notice_id: string;
+  recipients: number;
+  created_at: string;
+}
+
 export interface ClassSession {
   id: string;
   section_id: string;

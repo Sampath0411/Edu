@@ -429,16 +429,24 @@ export function CopyButton({ text, label = 'Copy', className, size = 'sm' }: { t
   );
 }
 
-export function Logo({ compact = false, className }: { compact?: boolean; className?: string }) {
+export function Logo({
+  compact = false,
+  className,
+  wordmarkClassName,
+}: {
+  compact?: boolean;
+  className?: string;
+  wordmarkClassName?: string;
+}) {
   return (
     <span className={cx('inline-flex items-center gap-2.5', className)}>
-      <span aria-hidden className="relative inline-flex size-9 items-center justify-center rounded-xl bg-accent text-accent-ink shadow-soft">
+      <span aria-hidden className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-ink shadow-soft">
         <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5 12.5l4.2 4.2L19 6.8" />
         </svg>
       </span>
       {!compact ? (
-        <span className="font-display text-lg leading-none font-bold tracking-tight text-ink">
+        <span className={cx('font-display text-lg leading-none font-bold tracking-tight text-ink', wordmarkClassName)}>
           Student<span className="text-accent"> Attendance</span>
         </span>
       ) : null}

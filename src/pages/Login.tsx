@@ -7,6 +7,7 @@ import { Button, Card, Field, Input, Logo, Notice, PasswordInput, SegmentedContr
 import { normalizeRegNo } from '../lib/validation';
 import { passkeysSupported } from '../lib/passkeys';
 import { clearStoredQuickLogin, readStoredQuickLogin, type StoredQuickLogin } from '../lib/quickLogin';
+import { consumeSessionExpired } from '../lib/sessionTimer';
 import { errorMessage } from '../lib/api';
 
 type Mode = 'password' | 'passkey';
@@ -17,6 +18,7 @@ export default function LoginPage() {
   const [regNo, setRegNo] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [sessionExpired] = useState(() => consumeSessionExpired());
   const [quick, setQuick] = useState<StoredQuickLogin | null>(() => readStoredQuickLogin());
   const supportsPasskeys = passkeysSupported();
 
@@ -83,6 +85,11 @@ export default function LoginPage() {
         </div>
 
         <Card className="p-6 sm:p-7">
+          {sessionExpired ? (
+            <Notice tone="warning" className="mb-5" role="status">
+              You were signed out automatically because the 3-minute session limit ended. Sign in again to continue.
+            </Notice>
+          ) : null}
           {quick ? (
             <div className="mb-5 rounded-2xl border border-accent/35 bg-accent-soft/70 p-4">
               <div className="flex items-center gap-3">

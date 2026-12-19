@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -6,6 +6,7 @@ import {
   CalendarCheck,
   CalendarDays,
   ClipboardCheck,
+  Clock,
   Home,
   LayoutDashboard,
   LogOut,
@@ -21,6 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeProvider';
 import { useNotifications } from '../hooks/queries';
 import { flushPendingMarks } from '../lib/offline';
+import { formatSessionRemaining } from '../lib/sessionTimer';
 import { Logo, cx, IconButton } from './ui';
 import { useToast } from './overlays';
 import type { Role } from '../types';
@@ -87,6 +89,59 @@ export function ThemeToggle({ className }: { className?: string }) {
     <IconButton label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggleTheme} className={className}>
       {theme === 'dark' ? <Sun aria-hidden className="size-4.5" /> : <Moon aria-hidden className="size-4.5" />}
     </IconButton>
+  );
+}
+
+// Shared 500ms clock so every countdown re-renders on the same tick without
+// setting state synchronously inside an effect.
+let clockNow = Date.now();
+let clockTimer: number | undefined;
+const clockListeners = new Set<() => void>();
+
+function subscribeClock(listener: () => void): () => void {
+  clockNow = Date.now();
+  clockListeners.add(listener);
+  if (clockTimer === undefined) {
+    clockTimer = window.setInterval(() => {
+      clockNow = Date.now();
+      for (const tick of clockListeners) tick();
+    }, 500);
+  }
+  return () => {
+    clockListeners.delete(listener);
+    if (clockListeners.size === 0 && clockTimer !== undefined) {
+      window.clearInterval(clockTimer);
+      clockTimer = undefined;
+    }
+  };
+}
+
+function getClockNow(): number {
+  return clockNow;
+}
+
+/** Live countdown shown in the navbar for students (3-minute session limit). */
+export function SessionTimer() {
+  const { sessionDeadline } = useAuth();
+  const now = useSyncExternalStore(subscribeClock, getClockNow, getClockNow);
+
+  if (sessionDeadline === null) return null;
+  const remaining = Math.max(0, sessionDeadline - now);
+  const text = formatSessionRemaining(remaining);
+  const urgent = remaining <= 30_000;
+  return (
+    <span
+      role="timer"
+      aria-label={`Session time remaining ${text}. Students are signed out automatically after 3 minutes.`}
+      title="Students are signed out automatically 3 minutes after signing in."
+      className={cx(
+        'tnum inline-flex h-10 items-center gap-1.5 rounded-full border px-2.5 text-sm font-bold tabular-nums transition-colors',
+        urgent ? 'border-danger/50 bg-danger-soft text-danger' : 'border-line bg-surface text-ink-2',
+      )}
+    >
+      <Clock aria-hidden className="size-4 shrink-0" />
+      <span className="whitespace-nowrap">{text}</span>
+    </span>
   );
 }
 
@@ -201,6 +256,14 @@ export function AppShell() {
   const location = useLocation();
   const online = useOfflineSync();
   const items = profile ? navFor(profile.role) : [];
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -242,14 +305,16 @@ export function AppShell() {
       <div className="flex min-h-dvh min-w-0 flex-col">
         {/* Mobile / top bar */}
         <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md lg:border-b-0 lg:bg-transparent lg:backdrop-blur-none">
-          <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-3 px-4 lg:justify-end lg:px-8">
-            <NavLink to={homePathFor(profile?.role)} className="lg:hidden" aria-label="Student Attendance home">
-              <Logo />
+          <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-2 px-4 lg:justify-end lg:px-8">
+            <NavLink
+              to={homePathFor(profile?.role)}
+              className="inline-flex min-w-0 items-center lg:hidden"
+              aria-label="Student Attendance home"
+            >
+              <Logo compact={scrolled} wordmarkClassName={scrolled ? undefined : 'max-[470px]:hidden'} />
             </NavLink>
-            <div className="hidden lg:block">
-              <Logo />
-            </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <SessionTimer />
               <NotificationBell />
               <ThemeToggle />
             </div>

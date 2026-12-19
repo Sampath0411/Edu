@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Check, LogOut, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { ThemeToggle } from '../components/layout';
+import { SessionTimer, ThemeToggle } from '../components/layout';
 import { Button, Card, Field, Logo, Notice, PasswordInput, cx } from '../components/ui';
 import { checkPassword, passwordStrength, validateNewPassword } from '../lib/validation';
 import { errorMessage } from '../lib/api';
@@ -16,6 +16,7 @@ const RULES: { key: keyof ReturnType<typeof checkPassword>; label: string }[] = 
 
 export default function ChangePasswordPage() {
   const { profile, changePassword, signOut } = useAuth();
+  const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -29,9 +30,17 @@ export default function ChangePasswordPage() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    if (!current) {
+      setError('Enter your current (temporary) password.');
+      return;
+    }
     const invalid = validateNewPassword(next);
     if (invalid) {
       setError(invalid);
+      return;
+    }
+    if (next === current) {
+      setError('Choose a new password that is different from your current one.');
       return;
     }
     if (next !== confirm) {
@@ -44,7 +53,7 @@ export default function ChangePasswordPage() {
     }
     setBusy(true);
     try {
-      await changePassword(next);
+      await changePassword(current, next);
     } catch (err) {
       setError(errorMessage(err, 'Could not change your password. Please try again.'));
     } finally {
@@ -56,10 +65,11 @@ export default function ChangePasswordPage() {
 
   return (
     <div className="relative flex min-h-dvh flex-col items-center justify-center px-4 py-10">
-      <div className="absolute top-4 right-4">
+      <div className="absolute top-4 right-4 flex items-center gap-2">
+        <SessionTimer />
         <ThemeToggle />
       </div>
-      <div className="w-full max-w-md">
+      <div className="w-full max-w-md mt-10 sm:mt-0">
         <div className="mb-6 flex flex-col items-center text-center">
           <Logo />
         </div>
@@ -81,6 +91,22 @@ export default function ChangePasswordPage() {
               </Notice>
             ) : null}
 
+            <Field
+              label="Current password"
+              htmlFor="current-password"
+              hint="Enter the temporary password you just signed in with."
+            >
+              <PasswordInput
+                id="current-password"
+                value={current}
+                onChange={(e) => setCurrent(e.target.value)}
+                autoComplete="current-password"
+                maxLength={128}
+                autoFocus
+                required
+              />
+            </Field>
+
             <Field label="New password" htmlFor="new-password">
               <PasswordInput
                 id="new-password"
@@ -88,7 +114,6 @@ export default function ChangePasswordPage() {
                 onChange={(e) => setNext(e.target.value)}
                 autoComplete="new-password"
                 maxLength={128}
-                autoFocus
                 required
               />
             </Field>
@@ -129,7 +154,13 @@ export default function ChangePasswordPage() {
             </Field>
             {confirm.length > 0 && confirm !== next ? <p className="error-text -mt-2">The two passwords do not match.</p> : null}
 
-            <Button type="submit" size="lg" fullWidth loading={busy} disabled={!allOk || next !== confirm || confirm.length === 0}>
+            <Button
+              type="submit"
+              size="lg"
+              fullWidth
+              loading={busy}
+              disabled={!current || !allOk || next === current || next !== confirm || confirm.length === 0}
+            >
               Save password and continue
             </Button>
           </form>

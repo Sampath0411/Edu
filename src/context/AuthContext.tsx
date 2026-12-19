@@ -20,6 +20,14 @@ import { signInWithPasskey as passkeySignIn } from '../lib/passkeys';
 import { disablePush, syncPushSubscription } from '../lib/push';
 import { sendDeviceSignal } from '../lib/device';
 import { enrollQuickLogin, quickSignIn, readStoredQuickLogin } from '../lib/quickLogin';
+import {
+  STUDENT_SESSION_MS,
+  clearAllSessionDeadlines,
+  clearSessionDeadline,
+  markSessionExpired,
+  readSessionDeadline,
+  writeSessionDeadline,
+} from '../lib/sessionTimer';
 import { validateNewPassword } from '../lib/validation';
 import type { AppSettings, Profile } from '../types';
 
@@ -41,7 +49,10 @@ interface AuthContextValue {
   signInWithPasskey: (regNo: string) => Promise<void>;
   /** Fingerprint-bound one-tap sign-in using a token remembered on this device. */
   signInWithQuickLogin: () => Promise<void>;
-  changePassword: (newPassword: string) => Promise<void>;
+  /** Confirms the current password before replacing it with a new one. */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  /** Epoch ms when the signed-in student will be signed out automatically. */
+  sessionDeadline: number | null;
   refreshProfile: () => Promise<void>;
   refreshSettings: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -69,11 +80,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [signingIn, setSigningIn] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [sessionDeadline, setSessionDeadline] = useState<number | null>(null);
   const activeUserRef = useRef<string | null>(null);
   const pendingProfileRef = useRef<{ userId: string; promise: Promise<Profile | null> } | null>(null);
   const deviceSignalSentFor = useRef<string | null>(null);
   const explicitSignInRef = useRef(false);
   const quickEnrollSettled = useRef<string | null>(null);
+  const expiringRef = useRef(false);
 
   const loadProfile = useCallback((userId: string): Promise<Profile | null> => {
     // The auth listener and the sign-in call can both ask for the profile at
@@ -97,8 +110,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return null;
         }
         setProfileError(null);
-        setProfile(data as Profile);
-        return data as Profile;
+        const typed = data as Profile;
+        if (typed.role === 'student') {
+          let deadline = readSessionDeadline(userId);
+          if (deadline === null) {
+            deadline = Date.now() + STUDENT_SESSION_MS;
+            writeSessionDeadline(userId, deadline);
+          }
+          setSessionDeadline(deadline);
+        } else {
+          setSessionDeadline(null);
+        }
+        setProfile(typed);
+        return typed;
       } catch {
         if (activeUserRef.current === userId) {
           setProfileError('Could not reach the server to load your profile. Check your connection and try again.');
@@ -150,9 +174,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      const previousUserId = activeUserRef.current;
       activeUserRef.current = nextSession?.user.id ?? null;
       setSession(nextSession);
       if (event === 'SIGNED_OUT' || !nextSession) {
+        if (previousUserId) clearSessionDeadline(previousUserId);
+        setSessionDeadline(null);
         pendingProfileRef.current = null;
         setProfileLoading(false);
         setProfile(null);
@@ -209,6 +236,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const regNo = formatRegNo(regNoInput);
       if (!regNo) throw new Error('Enter your register number.');
       if (!password) throw new Error('Enter your password.');
+      clearAllSessionDeadlines();
+      expiringRef.current = false;
       setSigningIn(true);
       explicitSignInRef.current = true;
       quickEnrollSettled.current = null;
@@ -229,6 +258,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (regNoInput: string) => {
       if (!isSupabaseConfigured) throw new Error('Supabase is not configured for this build.');
       const regNo = formatRegNo(regNoInput);
+      clearAllSessionDeadlines();
+      expiringRef.current = false;
       setSigningIn(true);
       explicitSignInRef.current = true;
       quickEnrollSettled.current = null;
@@ -247,6 +278,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithQuickLogin = useCallback(async () => {
     if (!isSupabaseConfigured) throw new Error('Supabase is not configured for this build.');
+    clearAllSessionDeadlines();
+    expiringRef.current = false;
     setSigningIn(true);
     explicitSignInRef.current = false;
     quickEnrollSettled.current = null;
@@ -262,11 +295,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadProfile, refreshSettings]);
 
   const changePassword = useCallback(
-    async (newPassword: string) => {
+    async (currentPassword: string, newPassword: string) => {
+      if (!currentPassword) throw new Error('Enter your current password.');
       const invalid = validateNewPassword(newPassword);
       if (invalid) throw new Error(invalid);
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
-      if (error) throw new Error(friendlyAuthError(error));
+      if (currentPassword === newPassword) {
+        throw new Error('Choose a new password that is different from your current one.');
+      }
+      const email = profile?.reg_no ? loginEmail(profile.reg_no) : session?.user.email;
+      if (!email) throw new Error('Your account could not be verified. Sign out and sign in again.');
+
+      // Re-authenticate with the current password before accepting a new one.
+      // This works even when the hosted "require current password" setting is off.
+      const { error: verifyError } = await supabase.auth.signInWithPassword({ email, password: currentPassword });
+      if (verifyError) {
+        if (/invalid login credentials|invalid_credentials/i.test(verifyError.message)) {
+          throw new Error('Current password is incorrect.');
+        }
+        throw new Error(friendlyAuthError(verifyError));
+      }
+
+      const { error } = await supabase.auth.updateUser({ password: newPassword, current_password: currentPassword });
+      if (error) {
+        if (/current password|invalid login credentials|invalid_credentials|same_password/i.test(`${error.code ?? ''} ${error.message}`)) {
+          throw new Error(
+            /same_password/i.test(`${error.code ?? ''} ${error.message}`)
+              ? 'Choose a new password that is different from your current one.'
+              : 'Current password is incorrect.',
+          );
+        }
+        throw new Error(friendlyAuthError(error));
+      }
       try {
         await completePasswordChange();
       } catch (error) {
@@ -277,29 +336,78 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await refreshProfile();
       queryClient.clear();
     },
-    [queryClient, refreshProfile],
+    [profile, queryClient, refreshProfile, session],
   );
 
   const signOut = useCallback(async () => {
+    const uid = activeUserRef.current;
+    if (uid) clearSessionDeadline(uid);
+    setSessionDeadline(null);
+    // Never let a slow service worker or network call keep a user signed in.
+    await Promise.race([
+      disablePush().catch(() => undefined),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
+    ]);
     try {
-      await disablePush();
-    } catch {
-      // best effort
-    }
-    try {
-      await supabase.auth.signOut();
+      await Promise.race([
+        supabase.auth.signOut().catch(() => undefined),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 4000)),
+      ]);
     } catch {
       // Even if the server cannot be reached, clear the local session below.
+    }
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (data.session) await supabase.auth.signOut({ scope: 'local' });
+    } catch {
+      // ignore
     }
     queryClient.clear();
     activeUserRef.current = null;
     pendingProfileRef.current = null;
     quickEnrollSettled.current = null;
     explicitSignInRef.current = false;
+    expiringRef.current = false;
     setProfileLoading(false);
     setProfile(null);
     setSession(null);
   }, [queryClient]);
+
+  // Students are signed out automatically 3 minutes after signing in. The
+  // deadline survives reloads, and the timer resets only on a fresh sign-in.
+  useEffect(() => {
+    if (
+      !session?.user ||
+      !profile ||
+      profile.role !== 'student' ||
+      profile.id !== session.user.id ||
+      sessionDeadline === null
+    ) {
+      return;
+    }
+    const userId = profile.id;
+    const deadline = sessionDeadline;
+    let timerId: number | undefined;
+    const tick = () => {
+      if (expiringRef.current) return;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        expiringRef.current = true;
+        clearSessionDeadline(userId);
+        setSessionDeadline(null);
+        markSessionExpired();
+        void signOut();
+        return;
+      }
+      timerId = window.setTimeout(tick, Math.min(remaining, 1000));
+    };
+    // Schedule asynchronously so even an already-expired reload never calls
+    // setState synchronously inside the effect body.
+    timerId = window.setTimeout(tick, Math.min(Math.max(deadline - Date.now(), 0), 1000));
+    return () => {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
+  }, [session?.user, profile, sessionDeadline, signOut]);
 
   const mustChangePassword = Boolean(profile?.must_change_password);
 
@@ -318,6 +426,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithPasskey,
       signInWithQuickLogin,
       changePassword,
+      sessionDeadline: profile?.role === 'student' ? sessionDeadline : null,
       refreshProfile,
       refreshSettings,
       signOut,
@@ -335,6 +444,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithPasskey,
       signInWithQuickLogin,
       changePassword,
+      sessionDeadline,
       refreshProfile,
       refreshSettings,
       signOut,

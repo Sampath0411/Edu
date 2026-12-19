@@ -2,11 +2,12 @@
 
 A mobile-first university attendance PWA for students, class representatives (CR/LR) and administrators. Built with React 19, Vite, TypeScript (strict), Tailwind CSS v4, TanStack Query, Supabase (Postgres, Auth, RLS, Edge Functions, pg_cron) and `vite-plugin-pwa`.
 
-Students sign in with a register number, see their attendance against the 75% / 80% bands, get warned **once** when they drop into a risk band, and can raise disputes. CRs and LRs mark attendance for their own section (including offline), manage sessions and resolve disputes. Admins manage sections, students, imports, representatives and rules.
+Students sign in with a register number, see their attendance against the 75% / 80% bands, get warned **once** when they drop into a risk band, and can raise disputes. CRs and LRs mark attendance for their own section (including offline), manage sessions, edit their section timetable, publish notices to their students, and resolve disputes. Admins manage sections, students, imports, representatives and rules. Student sessions last 3 minutes and show a live countdown in the navbar before signing out automatically.
 
 ## Features
 
-- **Register-number sign-in** — register numbers map to synthetic emails `<regno>@students.student-attendance.local`. First sign-in forces a password change; admins issue random temporary passwords on create/import/reset.
+- **Register-number sign-in** - register numbers map to synthetic emails `<regno>@students.student-attendance.local`. First sign-in forces a password change; admins issue random temporary passwords on create/import/reset. Changing a password (forced or from Settings) always requires entering the current password first.
+- **Student session limit** - student sign-ins last 3 minutes from login, survive reloads without resetting, show a live `M:SS` countdown in the navbar, and sign out automatically with a clear notice on the login page. CR/LR and admin sessions are not limited.
 - **Passkeys** - optional biometric / security-key login via WebAuthn (`@simplewebauthn/browser` + `@simplewebauthn/server` in the `passkeys` Edge Function). Discoverable passkeys sign in with one tap; a register number is optional.
 - **Quick sign-in** - "Continue as ..." one-tap sign-in on a returning browser. A random device token (stored hashed server-side, 30-day expiry) is bound to the HMAC of the FingerprintJS visitor ID, so a copied token fails on another device. Toggle it in Settings; removing the recognised device or an admin password reset revokes it.
 - **Exact attendance maths** — integer-only formulas shared by the browser and Postgres:
@@ -17,6 +18,7 @@ Students sign in with a register number, see their attendance against the 75% / 
 - **One notification per crossing** — safe → warning → danger emits one in-app notification per downward crossing; recovery resets silently. Delivered by in-app inbox → Web Push → email fallback (Resend), dispatched by `notify-dispatch`.
 - **Attendance marking** — timetable slots or extra/substitute classes, bulk present default, per-student present/absent/OD/medical, edit reasons, cancel/holiday/reopen with audit trail, and an offline queue (IndexedDB) for flaky networks.
 - **Disputes** — students dispute a record; their section CR/LR approves or rejects with a notification back.
+- **CR/LR section tools** — edit their own section's subjects and weekly timetable periods, and publish notices that fan out to every current student in their section as in-app notifications (and push when enabled).
 - **Reports** — per-section summary, subject averages, student × subject matrix, date range presets, Excel (`.xlsx`) and PDF export.
 - **Admin** — sections, student roster, section moves with enrollment history, CSV/XLSX import with preview, CR/LR seat management, thresholds and rules.
 - **Device signal** — FingerprintJS visitor ID is sent once per session, HMAC-hashed server-side and shown only as a short reference for suspicious-activity review. It never auto-blocks and raw visitor IDs are never stored.
@@ -37,17 +39,17 @@ src/                    React app
                         push, passkeys, quick login, device signal, offline queue, exports, import parsing
   pages/                Login, ChangePassword, Notifications, Settings, Reports
     student/            Home, Attendance, Timetable
-    rep/                Mark, Section
+    rep/                Mark, Section (overview, timetable editor, notices)
     admin/              Admin (students, import, representatives, rules)
   sw.ts                 Service worker (precache + push + notification click)
 supabase/
-  migrations/           12 SQL migrations (schema, RLS, attendance logic, RPCs, grants, …)
+  migrations/           13 SQL migrations (schema, RLS, attendance logic, RPCs, grants, …)
   seed.sql              Demo data (see below)
   functions/            Edge Functions (admin-import-students, admin-manage-reps,
                         admin-reset-password, device-signal, notify-dispatch, passkeys, quick-login)
   config.toml           Local Supabase CLI configuration
 scripts/
-  test-db.mjs           Applies migrations + seed to PGlite and runs 81 database checks
+  test-db.mjs           Applies migrations + seed to PGlite and runs 104 database checks
   create-admin.mjs      Creates the first admin account on a hosted project
   generate-icons.mjs    Generates PWA icons + favicon from one vector source
 public/                 Static assets, icons, _redirects (SPA fallback)
@@ -111,6 +113,7 @@ Or run each file with `psql` / the SQL editor against the `postgres` role. The o
 10. `…001000_dispatch_helpers.sql` — enqueue/claim helpers for the notification dispatcher
 11. `…19000100_quick_login.sql` — Fingerprint-bound quick sign-in device tokens and service-role helpers
 12. `…19000200_quick_login_keep_tokens.sql` — keep prior browser tokens valid while capping active tokens per profile + fingerprint
+13. `…20261219000300_rep_timetable_notices.sql` — `section_notices` + CR/LR RPCs to manage their section's subjects, timetable periods and notices
 
 If `pg_cron` / `pg_net` are not enabled yet on your project:
 
@@ -234,7 +237,7 @@ Web Push and passkeys require HTTPS — they work on `localhost` and on the Page
 
 ```bash
 npm test        # 25 unit tests for attendance formulas, thresholds and presentation helpers
-npm run test:db # 81 PGlite checks: schema, RLS per role, formulas, RPCs, notifications, dispatch
+npm run test:db # 104 PGlite checks: schema, RLS per role, formulas, RPCs, notifications, dispatch
 npm run lint
 npm run build
 ```

@@ -275,6 +275,7 @@ export default function SettingsPage() {
   }
 
   // --- Password change ------------------------------------------------------
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -286,9 +287,17 @@ export default function SettingsPage() {
   async function handlePasswordChange(event: FormEvent) {
     event.preventDefault();
     setPasswordError(null);
+    if (!currentPassword) {
+      setPasswordError('Enter your current password.');
+      return;
+    }
     const invalid = passwordProblem(newPassword);
     if (invalid) {
       setPasswordError(invalid);
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError('Choose a new password that is different from your current one.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -297,7 +306,8 @@ export default function SettingsPage() {
     }
     setPasswordBusy(true);
     try {
-      await changePassword(newPassword);
+      await changePassword(currentPassword, newPassword);
+      setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
       toast('Password updated.', 'success');
@@ -672,6 +682,15 @@ export default function SettingsPage() {
                 {passwordError}
               </Notice>
             ) : null}
+            <Field label="Current password" htmlFor="settings-current-password" hint="Required to confirm it is you.">
+              <PasswordInput
+                id="settings-current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                autoComplete="current-password"
+                maxLength={128}
+              />
+            </Field>
             <Field label="New password" htmlFor="settings-new-password">
               <PasswordInput
                 id="settings-new-password"
@@ -724,7 +743,13 @@ export default function SettingsPage() {
             <Button
               type="submit"
               loading={passwordBusy}
-              disabled={!newPassword || !confirmPassword || newPassword !== confirmPassword}
+              disabled={
+                !currentPassword ||
+                !newPassword ||
+                !confirmPassword ||
+                newPassword === currentPassword ||
+                newPassword !== confirmPassword
+              }
               icon={KeyRound}
             >
               Update password

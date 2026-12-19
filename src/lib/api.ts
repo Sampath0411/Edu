@@ -8,6 +8,9 @@ import type {
   AttendanceStatus,
   ImportResult,
   MyAttendance,
+  RepNoticeResult,
+  RepSavedSlot,
+  RepSavedSubject,
   SaveBatchResult,
   SectionOverview,
   SectionReport,
@@ -220,6 +223,50 @@ export const passkeyRequest = <T>(payload: PasskeyActionPayload) => edge<T>('pas
 
 export const recordDeviceSignal = (visitorId: string) =>
   edge<{ new_device: boolean; device_ref: string }>('device-signal', { visitor_id: visitorId });
+
+// --- Section representatives: timetable & notices --------------------------
+
+export function repSaveSubject(
+  subjectId: string | null,
+  name: string,
+  code: string,
+  facultyName: string | null,
+): Promise<RepSavedSubject> {
+  return rpc<RepSavedSubject>('rep_save_subject', {
+    p_subject_id: subjectId,
+    p_name: name,
+    p_code: code,
+    p_faculty_name: facultyName,
+  });
+}
+
+export function repSaveTimetableSlot(input: {
+  slotId: string | null;
+  subjectId: string;
+  dayOfWeek: number;
+  periodNo: number;
+  startTime: string;
+  endTime: string;
+  room: string | null;
+}): Promise<RepSavedSlot> {
+  return rpc<RepSavedSlot>('rep_save_timetable_slot', {
+    p_slot_id: input.slotId,
+    p_subject_id: input.subjectId,
+    p_day_of_week: input.dayOfWeek,
+    p_period_no: input.periodNo,
+    p_start_time: input.startTime,
+    p_end_time: input.endTime,
+    p_room: input.room,
+  });
+}
+
+export function repDeleteTimetableSlot(slotId: string): Promise<{ deleted: boolean; slot_id: string }> {
+  return rpc('rep_delete_timetable_slot', { p_slot_id: slotId });
+}
+
+export function repSendNotice(title: string, body: string): Promise<RepNoticeResult> {
+  return rpc<RepNoticeResult>('rep_send_notice', { p_title: title, p_body: body });
+}
 
 // --- App settings -----------------------------------------------------------
 

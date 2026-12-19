@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  CalendarDays,
   Check,
   CheckCircle2,
   Clock,
   Info,
   Mail,
+  Megaphone,
   MessageSquareWarning,
   MonitorSmartphone,
   Search,
@@ -41,8 +44,17 @@ import {
 import { errorMessage, resolveDispute } from '../../lib/api';
 import { attendancePercentRounded, riskState, type RiskState } from '../../lib/attendance';
 import { formatDate, formatTimestamp, timeAgo } from '../../lib/dates';
+import { SectionNotices } from './SectionNotices';
+import { SectionTimetable } from './SectionTimetable';
 
 type RosterFilter = 'all' | 'watch' | 'safe';
+type SectionTab = 'overview' | 'timetable' | 'notices';
+
+const SECTION_TABS: { value: SectionTab; label: string; icon: typeof Users }[] = [
+  { value: 'overview', label: 'Overview', icon: Users },
+  { value: 'timetable', label: 'Timetable', icon: CalendarDays },
+  { value: 'notices', label: 'Notices', icon: Megaphone },
+];
 
 export default function RepSectionPage() {
   const { profile, settings } = useAuth();
@@ -58,6 +70,14 @@ export default function RepSectionPage() {
   const [filter, setFilter] = useState<RosterFilter>('all');
   const [search, setSearch] = useState('');
   const [decision, setDecision] = useState<{ dispute: RepDisputeRow; approve: boolean } | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const tab: SectionTab = tabParam === 'timetable' || tabParam === 'notices' ? tabParam : 'overview';
+
+  function selectTab(next: SectionTab) {
+    setSearchParams(next === 'overview' ? {} : { tab: next }, { replace: true });
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
 
   const resolveMutation = useMutation({
     mutationFn: ({ id, approve }: { id: string; approve: boolean }) => resolveDispute(id, approve),
@@ -206,11 +226,49 @@ export default function RepSectionPage() {
         title={sectionQuery.data ? sectionQuery.data.name : 'My section'}
         subtitle={
           sectionQuery.data
-            ? `Year ${sectionQuery.data.year} · ${sectionQuery.data.department}. Overview of everyone in your section.`
-            : 'Overview of everyone in your section.'
+            ? `Year ${sectionQuery.data.year} · ${sectionQuery.data.department}. Students, timetable and notices for your section.`
+            : 'Students, timetable and notices for your section.'
         }
       />
 
+      <div
+        role="tablist"
+        aria-label="My section tools"
+        className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0"
+      >
+        {SECTION_TABS.map((item) => {
+          const active = tab === item.value;
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.value}
+              type="button"
+              role="tab"
+              id={`section-tab-${item.value}`}
+              aria-selected={active}
+              aria-controls={`section-panel-${item.value}`}
+              onClick={() => selectTab(item.value)}
+              className={cx(
+                'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-semibold transition-colors',
+                active
+                  ? 'border-accent bg-accent text-accent-ink shadow-soft'
+                  : 'border-line bg-surface text-ink-2 hover:border-line-strong',
+              )}
+            >
+              <Icon aria-hidden className="size-4" />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === 'overview' ? (
+        <div
+          role="tabpanel"
+          id="section-panel-overview"
+          aria-labelledby="section-tab-overview"
+          className="space-y-8"
+        >
       {/* Stats */}
       {overviewQuery.isLoading ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -433,6 +491,16 @@ export default function RepSectionPage() {
           )}
         </Card>
       </section>
+        </div>
+      ) : tab === 'timetable' ? (
+        <div role="tabpanel" id="section-panel-timetable" aria-labelledby="section-tab-timetable">
+          <SectionTimetable sectionId={sectionId} />
+        </div>
+      ) : (
+        <div role="tabpanel" id="section-panel-notices" aria-labelledby="section-tab-notices">
+          <SectionNotices sectionId={sectionId} />
+        </div>
+      )}
 
       <ConfirmDialog
         open={Boolean(decision)}

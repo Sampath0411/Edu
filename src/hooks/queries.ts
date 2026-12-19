@@ -12,6 +12,7 @@ import type {
   NotificationPreference,
   Profile,
   Section,
+  SectionNotice,
   SectionOverview,
   SectionRep,
   SectionReport,
@@ -30,6 +31,7 @@ export const queryKeys = {
   reps: (sectionId: string | null | undefined) => ['reps', sectionId] as const,
   subjects: (sectionId: string | null | undefined) => ['subjects', sectionId] as const,
   timetable: (sectionId: string | null | undefined) => ['timetable', sectionId] as const,
+  notices: (sectionId: string | null | undefined) => ['notices', sectionId] as const,
   holidays: ['holidays'] as const,
   sessions: (sectionId: string | null | undefined, from: string, to: string) => ['sessions', sectionId, from, to] as const,
   records: (sectionId: string | null | undefined, from: string, to: string) => ['records', sectionId, from, to] as const,
@@ -251,6 +253,23 @@ export function useTimetable(sectionId: string | null | undefined) {
         .order('period_no');
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as TimetableSlot[];
+    },
+  });
+}
+
+export function useSectionNotices(sectionId: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.notices(sectionId),
+    enabled: enabled && Boolean(sectionId),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('section_notices')
+        .select('*')
+        .eq('section_id', sectionId as string)
+        .order('created_at', { ascending: false })
+        .limit(30);
+      if (error) throw new ApiError(error.message, error.code);
+      return (data ?? []) as SectionNotice[];
     },
   });
 }

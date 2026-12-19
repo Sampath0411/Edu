@@ -57,7 +57,7 @@ Core tables (`supabase/migrations/20261218000100_schema.sql`):
 - `class_sessions` (held / cancelled / holiday, one per section+date+period, optional `slot_id`, substitute flag), `attendance_records` (present / absent / od / medical, `marked_by`, `updated_at`)
 - Audit: `attendance_audit_log`, `session_audit_log`
 - `disputes` (pending / approved / rejected), `passkeys`, `trusted_devices`, `push_subscriptions`
-- `notifications`, `notification_preferences`, `notification_deliveries` (push / email queue and results)
+- `notifications`, `notification_preferences`, `notification_deliveries` (push / email queue and results), `section_notices` (select-only for admins/reps; written through `rep_send_notice`)
 - `attendance_risk_state` (last band per student/enrollment period for crossing detection)
 - `settings` (single row: thresholds, `excused_counts_present`, timezone)
 - Private: `login_attempts`, `webauthn_challenges`, `integration_config`, `quick_login_devices`
@@ -94,6 +94,8 @@ Callable by `authenticated` (all `SECURITY DEFINER`, self-checking):
 | `update_attendance_record(record, status, reason)` | CR/LR of section | Edit one student's mark with reason |
 | `submit_dispute(record, message)` | student (own record) | Raise a dispute |
 | `resolve_dispute(dispute, approve)` | CR/LR of section | Approve/reject; updates record, audits and notifies the student |
+| `rep_save_subject(subject, name, code, faculty)` / `rep_save_timetable_slot(...)` / `rep_delete_timetable_slot(slot)` | CR/LR of own section | Manage the section's subjects and weekly timetable periods (validated, section-scoped) |
+| `rep_send_notice(title, body)` | CR/LR of own section | Stores a section notice and fans out one in-app notification to every current student in the section |
 | `get_section_overview(section)` / `get_section_report(section, from, to)` | CR/LR or admin | Dashboard, matrix and exports data |
 | `get_suspicious_activity(days)` | CR/LR or admin | Shared-device / new-device review using hashed references only |
 | `admin_create_section`, `admin_move_student`, `admin_update_settings` | admin | Admin mutations |
@@ -127,7 +129,8 @@ Shared helpers live in `supabase/functions/_shared/` (`http.ts` CORS/origins, `a
 ## Frontend structure
 
 - **Providers** (`src/main.tsx`): `QueryClientProvider` (staleTime 30 s, retry 1, no focus refetch) → `ThemeProvider` (light/dark/system, persisted) → `ToastProvider` → `AuthProvider` → `BrowserRouter` → `App`.
-- **Auth** (`src/context/AuthContext.tsx`): loads session, profile and settings; exposes `signInWithPassword`, `signInWithPasskey`, `signInWithQuickLogin`, `changePassword`, `refreshProfile`, `refreshSettings`, `signOut`, `mustChangePassword`. Register numbers are normalised and mapped to synthetic login emails. Profile loading failures show a retry/sign-out panel rather than a blank screen. After an explicit password or passkey sign-in (including the forced first-login password change) the context enrols a fresh quick-login token for the browser; plain reloads keep the existing token.
+- **Auth** (`src/context/AuthContext.tsx`): loads session, profile and settings; exposes `signInWithPassword`, `signInWithPasskey`, `signInWithQuickLogin`, `changePassword`, `sessionDeadline`, `refreshProfile`, `refreshSettings`, `signOut`, `mustChangePassword`. Register numbers are normalised and mapped to synthetic login emails. Profile loading failures show a retry/sign-out panel rather than a blank screen. After an explicit password or passkey sign-in (including the forced first-login password change) the context enrols a fresh quick-login token for the browser; plain reloads keep the existing token. `changePassword(currentPassword, newPassword)` re-authenticates with the stored register number + current password before calling `updateUser`, so the current password is required even when the hosted auth setting is off. Student accounts get a per-account 3-minute deadline in `localStorage` (survives reloads, cleared on sign-out/expiry); `AppShell` shows it as a live `M:SS` timer and expiry signs out with a notice on the login page.
+- **Section tools** (`src/pages/rep/Section.tsx`, `SectionTimetable.tsx`, `SectionNotices.tsx`): tabs for overview, timetable editor (subjects + periods, add/edit/remove) and notice composer/recent notices; student `/timetable` renders the updated schedule including Sunday periods.
 - **Routing** (`src/App.tsx`): lazy-loaded pages behind `Suspense`; guards on session → profile → `must_change_password`; role-scoped routes inside `AppShell`:
   - student: `/` (home), `/attendance`, `/calendar` → redirect, `/timetable`, `/notifications`, `/settings`
   - CR/LR: `/mark`, `/section`, `/reports`, `/notifications`, `/settings`
@@ -141,11 +144,11 @@ Shared helpers live in `supabase/functions/_shared/` (`http.ts` CORS/origins, `a
 ## Deployment topology
 
 - **Frontend**: static `dist/` on Cloudflare Pages (SPA redirect via `_redirects`), HTTPS for PWA/Web Push/WebAuthn.
-- **Backend**: hosted Supabase project — migrations applied in order, six Edge Functions deployed with `--no-verify-jwt`, secrets set with `supabase secrets set`, cron configured once with `select public.configure_dispatch(...)`, first admin created with `scripts/create-admin.mjs`.
+- **Backend**: hosted Supabase project — migrations applied in order, seven Edge Functions deployed with `--no-verify-jwt`, secrets set with `supabase secrets set`, cron configured once with `select public.configure_dispatch(...)`, first admin created with `scripts/create-admin.mjs`.
 - **Environments**: `APP_ORIGINS`, `APP_URL`, `PASSKEY_RP_ID` and Supabase Auth redirect URLs must match the deployed frontend origin; localhost and the Pages domain can be listed together for origins/redirects, while `PASSKEY_RP_ID` must be a single domain (passkeys registered on one RP ID cannot be used on another).
 
 ## Verification
 
-- `src/lib/attendance.test.ts` — Vitest suite for formula boundary cases, thresholds, bands, rounding and summary helpers (25 tests).
-- `scripts/test-db.mjs` — in-process PGlite harness that applies all 10 migrations and the seed, then runs 81 checks covering schema, RLS isolation per role, formula parity with the client, risk crossing/notification behaviour, disputes, reports, admin RPCs and dispatch helpers.
+- `src/lib/attendance.test.ts` — Vitest suite for formula boundary cases, thresholds, bands, rounding and summary helpers; `src/lib/sessionTimer.test.ts` covers the 3-minute student deadline formatting (35 tests total).
+- `scripts/test-db.mjs` — in-process PGlite harness that applies all 13 migrations and the seed, then runs 104 checks covering schema, RLS isolation per role, formula parity with the client, risk crossing/notification behaviour, disputes, CR/LR timetable and notice RPCs, reports, admin RPCs and dispatch helpers.
 - `tsc --noEmit`, `eslint .`, and `vite build` (with PWA service worker generation) run cleanly in CI/local.

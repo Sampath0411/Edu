@@ -92,7 +92,7 @@ export default function StudentTimetablePage() {
   const selectedHoliday = holidayForDate(selectedDate);
   const selectedSlots = byDay[selectedDay] ?? [];
   const isToday = selectedDay === todayDow;
-  const weekHasNoClasses = byDay.slice(1, 7).every((list) => list.length === 0);
+  const weekHasNoClasses = byDay.slice(1, 8).every((list) => list.length === 0);
 
   const loading = timetableQuery.isLoading || subjectsQuery.isLoading;
 
@@ -120,7 +120,7 @@ export default function StudentTimetablePage() {
           <EmptyState
             icon={CalendarDays}
             title="No timetable published yet"
-            description="Once your admin adds the weekly timetable for your section, it will show up here."
+            description="Once your CR, LR or admin adds the weekly timetable for your section, it will show up here."
           />
         </Card>
       ) : (
@@ -214,9 +214,9 @@ export default function StudentTimetablePage() {
 
           {/* Whole week at a glance (desktop) */}
           <section className="hidden lg:block" aria-labelledby="week-heading">
-            <SectionTitle title="Whole week" subtitle="Regular periods for Monday to Saturday." />
-            <div id="week-heading" className="grid grid-cols-6 gap-3">
-              {WEEKDAYS_SHORT.slice(0, 6).map((label, index) => {
+            <SectionTitle title="Whole week" subtitle="Regular periods for Monday to Sunday." />
+            <div id="week-heading" className="grid grid-cols-7 gap-2.5">
+              {WEEKDAYS_SHORT.map((label, index) => {
                 const day = index + 1;
                 const slots = byDay[day] ?? [];
                 return (
