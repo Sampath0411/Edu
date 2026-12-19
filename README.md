@@ -122,7 +122,7 @@ Recommended settings (Dashboard → Authentication):
 
 - Disable new user sign-ups (`disable_signup = true`)
 - Minimum password length 12
-- Site URL `http://localhost:5173` (dev) and your production URL, e.g. `https://student-attendance.pages.dev`
+- Site URL `http://localhost:5173` (dev) and your production URL, e.g. `https://student-attendance-ef3.pages.dev`
 - Redirect URLs: both of the above
 - **Password Verification Attempt hook** → `pg-functions://postgres/public/hook_password_verification_attempt`
 
@@ -132,9 +132,9 @@ Recommended settings (Dashboard → Authentication):
 
 ```bash
 supabase secrets set --project-ref <project-ref> \
-  APP_URL="https://student-attendance.pages.dev" \
-  APP_ORIGINS="https://student-attendance.pages.dev,http://localhost:5173" \
-  PASSKEY_RP_ID="student-attendance.pages.dev" \
+  APP_URL="https://student-attendance-ef3.pages.dev" \
+  APP_ORIGINS="https://student-attendance-ef3.pages.dev,http://localhost:5173" \
+  PASSKEY_RP_ID="student-attendance-ef3.pages.dev" \
   DEVICE_HASH_SECRET="<64 hex chars>" \
   VAPID_PUBLIC_KEY="<public key>" \
   VAPID_PRIVATE_KEY="<private key>" \
