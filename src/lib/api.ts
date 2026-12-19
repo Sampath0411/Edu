@@ -72,6 +72,17 @@ async function edge<T>(name: string, body: Record<string, unknown>): Promise<T> 
 export const completePasswordChange = () => rpc<void>('complete_password_change');
 export const getMyAttendance = () => rpc<MyAttendance>('get_my_attendance');
 
+// --- Single-device sessions -------------------------------------------------
+
+export const claimActiveSession = (sessionId: string, force: boolean) =>
+  rpc<boolean>('claim_active_session', { p_session_id: sessionId, p_force: force });
+
+export const checkActiveSession = (sessionId: string) =>
+  rpc<boolean>('check_active_session', { p_session_id: sessionId });
+
+export const releaseActiveSession = (sessionId: string) =>
+  rpc<boolean>('release_active_session', { p_session_id: sessionId });
+
 export function saveAttendanceBatch(
   sectionId: string,
   session: SessionInput,

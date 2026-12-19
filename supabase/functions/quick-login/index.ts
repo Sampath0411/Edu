@@ -11,7 +11,7 @@
 // RLS and RPC checks still apply to every request afterwards.
 
 import { HttpError, fail, json, methodNotAllowed, preflight, readJson } from '../_shared/http.ts';
-import { anonClient, requireCaller, serviceClient, syntheticEmail } from '../_shared/auth.ts';
+import { anonClient, claimSessionForProfile, requireCaller, serviceClient, syntheticEmail } from '../_shared/auth.ts';
 import { constantTimeEqual, hmacHex, sha256Hex } from '../_shared/util.ts';
 
 function visitorIdFrom(value: unknown): string {
@@ -132,6 +132,7 @@ Deno.serve(async (req) => {
         console.error('quick-login session exchange failed', otpError?.message);
         throw new HttpError(500, 'Could not start your session. Try signing in with your password.');
       }
+      await claimSessionForProfile(db, row.profile_id, otpData.session.access_token);
 
       return json(req, {
         session: {

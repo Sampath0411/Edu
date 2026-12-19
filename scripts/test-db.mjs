@@ -45,12 +45,22 @@ async function deny(sql, params, pattern, label) {
 
 async function become(role, userId = null) {
   await db.exec(`reset role; set role ${role};`);
-  await q(`select set_config('request.jwt.claim.sub', $1, false)`, [userId ?? '']);
+  await q(`select set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claims', '', false)`, [
+    userId ?? '',
+  ]);
+}
+
+async function becomeSession(userId, sessionId) {
+  await db.exec('reset role; set role authenticated;');
+  await q(`select set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claims', $2, false)`, [
+    userId,
+    JSON.stringify({ sub: userId, session_id: sessionId }),
+  ]);
 }
 
 async function asPostgres() {
   await db.exec('reset role;');
-  await q(`select set_config('request.jwt.claim.sub', '', false)`);
+  await q(`select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false)`);
 }
 
 async function rpc(fn, params = []) {
@@ -459,6 +469,64 @@ try {
   ok('valid login after lock expiry clears attempts', afterLock.decision === 'continue');
   const leftover = await one(`select count(*)::int as c from private.login_attempts where user_id=$1`, [ID.s1]);
   ok('attempts row removed after success', leftover.c === 0);
+
+  // --- Single-device sessions ------------------------------------------------
+  await asPostgres();
+  await q(`delete from private.active_sessions`);
+  const sid1 = '90000000-0000-4000-8000-000000000001';
+  const sid2 = '90000000-0000-4000-8000-000000000002';
+
+  await becomeSession(ID.s3, sid1);
+  const claimed1 = await rpc('claim_active_session', [sid1, true]);
+  ok('first login claims the active session', claimed1 === true);
+  ok('active session check returns true for its own session', (await rpc('check_active_session', [sid1])) === true);
+  let sessRows = await q(`select id from public.profiles`);
+  ok('active session can read its profile', sessRows.length === 1 && sessRows[0].id === ID.s3);
+  ok('active session can call app RPCs', (await rpc('get_my_attendance')).overall.total === 0);
+
+  await becomeSession(ID.s3, sid2);
+  const claimed2 = await rpc('claim_active_session', [sid2, true]);
+  ok('second device login claims the account', claimed2 === true);
+  ok('old session check returns false after replacement', (await rpc('check_active_session', [sid1])) === false);
+  ok('new session check returns true after replacement', (await rpc('check_active_session', [sid2])) === true);
+
+  await becomeSession(ID.s3, sid1);
+  const reclaim = await rpc('claim_active_session', [sid1, false]);
+  ok('old device cannot silently reclaim the account on reload', reclaim === false);
+  sessRows = await q(`select id from public.profiles`);
+  ok('replaced session is blocked by RLS', sessRows.length === 0, JSON.stringify(sessRows));
+  await deny(`select public.get_my_attendance()`, [], /signed in on another device/i, 'replaced session cannot call app RPCs');
+  await deny(`select public.complete_password_change()`, [], /signed in on another device/i, 'replaced session cannot complete password change');
+  await deny(`select public.mark_notifications_read()`, [], /signed in on another device/i, 'replaced session cannot mark notifications read');
+  const releasedOld = await rpc('release_active_session', [sid1]);
+  ok('old session cannot release the new device session', releasedOld === false);
+  ok('old check still false after old release attempt', (await rpc('check_active_session', [sid1])) === false);
+
+  await becomeSession(ID.s3, sid2);
+  ok('new session remains usable after old device check', (await rpc('check_active_session', [sid2])) === true);
+  const releasedNew = await rpc('release_active_session', [sid2]);
+  ok('active session can release itself on sign out', releasedNew === true);
+  ok('released session check returns false', (await rpc('check_active_session', [sid2])) === false);
+  const reclaimed = await rpc('claim_active_session', [sid2, false]);
+  ok('a released account can be claimed again on next sign in', reclaimed === true);
+
+  await becomeSession(ID.s3, sid1);
+  await deny(`select public.service_active_session_matches($1, $2)`, [ID.s3, sid2], /permission denied/i, 'authenticated cannot call service session helper');
+  await deny(`select public.service_claim_active_session($1, $2)`, [ID.s3, sid1], /permission denied/i, 'authenticated cannot call service claim helper');
+
+  await db.exec('reset role; set role service_role;');
+  ok('service session helper accepts matching session', (await rpc('service_active_session_matches', [ID.s3, sid2])) === true);
+  ok('service session helper rejects replaced session', (await rpc('service_active_session_matches', [ID.s3, sid1])) === false);
+  await rpc('service_claim_active_session', [ID.s3, sid1]);
+  ok('service claim replaces the old session', (await rpc('service_active_session_matches', [ID.s3, sid1])) === true && (await rpc('service_active_session_matches', [ID.s3, sid2])) === false);
+
+  await db.exec('reset role; set role anon;');
+  const keep = await one(`select public.keep_alive() as v`);
+  ok('anon keep-alive RPC returns 1', keep.v === 1);
+  await deny(`select * from public.profiles`, [], /permission denied/i, 'anon still cannot read app tables');
+
+  await asPostgres();
+  await q(`delete from private.active_sessions`);
 
   // --- Direct role check: authenticated cannot call internal helpers via RPC -
   await become('authenticated', ID.s1);

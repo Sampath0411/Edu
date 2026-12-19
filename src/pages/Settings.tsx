@@ -760,7 +760,10 @@ export default function SettingsPage() {
 
       {/* Sign out */}
       <section aria-labelledby="session-heading">
-        <SectionTitle title="Session" subtitle="Signed in on this device." />
+        <SectionTitle
+          title="Session"
+          subtitle="Signed in on this device. Only one device can be signed in to an account at a time; signing in on another device signs this one out."
+        />
         <Card className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
           <div id="session-heading" className="flex items-center gap-3">
             <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-2 text-ink-2">

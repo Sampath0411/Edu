@@ -2,12 +2,13 @@
 
 A mobile-first university attendance PWA for students, class representatives (CR/LR) and administrators. Built with React 19, Vite, TypeScript (strict), Tailwind CSS v4, TanStack Query, Supabase (Postgres, Auth, RLS, Edge Functions, pg_cron) and `vite-plugin-pwa`.
 
-Students sign in with a register number, see their attendance against the 75% / 80% bands, get warned **once** when they drop into a risk band, and can raise disputes. CRs and LRs mark attendance for their own section (including offline), manage sessions, edit their section timetable, publish notices to their students, and resolve disputes. Admins manage sections, students, imports, representatives and rules. Student sessions last 3 minutes and show a live countdown in the navbar before signing out automatically.
+Students sign in with a register number, see their attendance against the 75% / 80% bands, get warned **once** when they drop into a risk band, and can raise disputes. CRs and LRs mark attendance for their own section (including offline), manage sessions, edit their section timetable, publish notices to their students, and resolve disputes. Admins manage sections, students, imports, representatives and rules. Student sessions last 3 minutes and show a live countdown in the navbar before signing out automatically. Every account can be signed in on **one device at a time** - signing in elsewhere succeeds and signs the older device out automatically.
 
 ## Features
 
 - **Register-number sign-in** - register numbers map to synthetic emails `<regno>@students.student-attendance.local`. First sign-in forces a password change; admins issue random temporary passwords on create/import/reset. Changing a password (forced or from Settings) always requires entering the current password first.
 - **Student session limit** - student sign-ins last 3 minutes from login, survive reloads without resetting, show a live `M:SS` countdown in the navbar, and sign out automatically with a clear notice on the login page. CR/LR and admin sessions are not limited.
+- **One active device per account** - the latest sign-in always succeeds and becomes the account's active session; an older device is signed out automatically (checked every few seconds and on focus) and sees a "signed in on another device" notice. Enforced server-side by a restrictive RLS guard on every public table, the app RPCs, and the Edge Functions, so a superseded token is rejected even without the UI. Applies to students, CR/LR and admins, across password, passkey and quick sign-in. Explicit sign-out uses local scope so it never revokes a newer device's session.
 - **Passkeys** - optional biometric / security-key login via WebAuthn (`@simplewebauthn/browser` + `@simplewebauthn/server` in the `passkeys` Edge Function). Discoverable passkeys sign in with one tap; a register number is optional.
 - **Quick sign-in** - "Continue as ..." one-tap sign-in on a returning browser. A random device token (stored hashed server-side, 30-day expiry) is bound to the HMAC of the FingerprintJS visitor ID, so a copied token fails on another device. Toggle it in Settings; removing the recognised device or an admin password reset revokes it.
 - **Exact attendance maths** — integer-only formulas shared by the browser and Postgres:
@@ -43,15 +44,17 @@ src/                    React app
     admin/              Admin (students, import, representatives, rules)
   sw.ts                 Service worker (precache + push + notification click)
 supabase/
-  migrations/           13 SQL migrations (schema, RLS, attendance logic, RPCs, grants, …)
+  migrations/           15 SQL migrations (schema, RLS, attendance logic, RPCs, grants, single-device sessions, keep-alive)
   seed.sql              Demo data (see below)
   functions/            Edge Functions (admin-import-students, admin-manage-reps,
                         admin-reset-password, device-signal, notify-dispatch, passkeys, quick-login)
   config.toml           Local Supabase CLI configuration
 scripts/
-  test-db.mjs           Applies migrations + seed to PGlite and runs 104 database checks
+  test-db.mjs           Applies migrations + seed to PGlite and runs 129 database checks
   create-admin.mjs      Creates the first admin account on a hosted project
   generate-icons.mjs    Generates PWA icons + favicon from one vector source
+.github/workflows/
+  supabase-keep-alive.yml  Daily GitHub Actions cron that runs public.keep_alive() on Supabase
 public/                 Static assets, icons, _redirects (SPA fallback)
 ```
 
@@ -114,6 +117,8 @@ Or run each file with `psql` / the SQL editor against the `postgres` role. The o
 11. `…19000100_quick_login.sql` — Fingerprint-bound quick sign-in device tokens and service-role helpers
 12. `…19000200_quick_login_keep_tokens.sql` — keep prior browser tokens valid while capping active tokens per profile + fingerprint
 13. `…20261219000300_rep_timetable_notices.sql` — `section_notices` + CR/LR RPCs to manage their section's subjects, timetable periods and notices
+14. `.20261219000400_single_device_sessions.sql` - `private.active_sessions`, claim/check/release RPCs, restrictive `session_guard` RLS policy on every public table, session checks in `assert_active_actor()` and the Edge Function helper
+15. `.20261219000500_keep_alive.sql` - tiny public `keep_alive()` RPC (`select 1`, callable by `anon`) for the daily keep-alive workflow
 
 If `pg_cron` / `pg_net` are not enabled yet on your project:
 
@@ -187,7 +192,20 @@ select public.configure_dispatch(
 
 This schedules `attendance-daily-reminders` and `attendance-dispatch` every minute via `pg_cron`, and stores the URL/secret in `private.integration_config`.
 
-### 6. First admin account
+### 6. Keep Supabase awake
+
+Free Supabase projects pause after a week without database activity. The GitHub Actions workflow `.github/workflows/supabase-keep-alive.yml` runs once a day (04:17 UTC) and calls the `keep_alive()` RPC through PostgREST (`POST /rest/v1/rpc/keep_alive` with the public project URL and publishable key). That is a real query against Postgres, so it counts as project activity and keeps the project active. It can also be triggered manually with **workflow_dispatch** (Actions → Supabase keep-alive → Run workflow). The workflow fails if the response is not HTTP 200 with body `1`.
+
+GitHub disables scheduled workflows after 60 days without repository activity; run the workflow manually or make a commit to re-enable it if that happens. For an independent check, run the same request with `curl`:
+
+```bash
+curl -X POST "https://<project-ref>.supabase.co/rest/v1/rpc/keep_alive" \
+  -H "apikey: <publishable key>" -H "Authorization: Bearer <publishable key>" \
+  -H "Content-Type: application/json" -d '{}'
+# -> 1 (HTTP 200); confirmed in Supabase project usage as a REST request
+```
+
+### 7. First admin account
 
 Either run the helper script (reads `SUPABASE_URL` / `VITE_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from the environment or `.env`):
 
@@ -236,17 +254,18 @@ Web Push and passkeys require HTTPS — they work on `localhost` and on the Page
 ## Testing
 
 ```bash
-npm test        # 25 unit tests for attendance formulas, thresholds and presentation helpers
-npm run test:db # 104 PGlite checks: schema, RLS per role, formulas, RPCs, notifications, dispatch
+npm test        # 37 unit tests for attendance formulas, thresholds, presentation helpers and session guard token parsing
+npm run test:db # 129 PGlite checks: schema, RLS per role, formulas, RPCs, notifications, dispatch, single-device sessions
 npm run lint
 npm run build
 ```
 
-`test:db` boots an in-process Postgres (PGlite), applies all migrations + the seed, and asserts RLS isolation across student/CR/LR/admin, formula boundary cases, risk-crossing notification rules, dispute resolution, reporting and admin RPCs.
+`test:db` boots an in-process Postgres (PGlite), applies all migrations + the seed, and asserts RLS isolation across student/CR/LR/admin, formula boundary cases, risk-crossing notification rules, dispute resolution, reporting, admin RPCs, single-device session replacement/RLS rejection, service-role session helpers and the `keep_alive()` RPC.
 
 ## Security notes
 
 - RLS is enabled on every table in `public` and `private`; reads are select-only grants, writes go through narrow `SECURITY DEFINER` RPCs or admin Edge Functions.
+- Every account has one active session at a time. The latest password, passkey or quick sign-in claims the active session; older tokens are rejected by the restrictive `session_guard` RLS policy, `assert_active_actor()` and Edge Function `requireCaller()`. Old devices sign out with local scope only, so they cannot revoke the new device's session.
 - Roles (`student`, `cr`, `lr`, `admin`) are stored in `profiles` and cannot be self-modified.
 - Service-role keys are never exposed to the browser; only `VITE_*` values are bundled.
 - FingerprintJS output is hashed before storage and never used to block automatically.

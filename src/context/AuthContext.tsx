@@ -15,11 +15,20 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase, loginEmail, formatRegNo, isSupabaseConfigured } from '../lib/supabase';
-import { DEFAULT_SETTINGS, completePasswordChange, errorMessage, fetchSettings } from '../lib/api';
+import {
+  DEFAULT_SETTINGS,
+  checkActiveSession,
+  claimActiveSession,
+  completePasswordChange,
+  errorMessage,
+  fetchSettings,
+  releaseActiveSession,
+} from '../lib/api';
 import { signInWithPasskey as passkeySignIn } from '../lib/passkeys';
 import { disablePush, syncPushSubscription } from '../lib/push';
 import { sendDeviceSignal } from '../lib/device';
 import { enrollQuickLogin, quickSignIn, readStoredQuickLogin } from '../lib/quickLogin';
+import { markSessionReplaced, sessionIdFromSession } from '../lib/sessionGuard';
 import {
   STUDENT_SESSION_MS,
   clearAllSessionDeadlines,
@@ -60,6 +69,10 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function wait(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+}
+
 function friendlyAuthError(error: unknown): string {
   const raw = (error instanceof Error ? error.message : String(error ?? '')).trim();
   if (!raw) return 'Sign-in failed. Please try again.';
@@ -87,6 +100,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const explicitSignInRef = useRef(false);
   const quickEnrollSettled = useRef<string | null>(null);
   const expiringRef = useRef(false);
+  const replacingRef = useRef(false);
+
+  const clearSessionState = useCallback(() => {
+    pendingProfileRef.current = null;
+    setProfileLoading(false);
+    setProfile(null);
+    setProfileError(null);
+    setSession(null);
+    setSessionDeadline(null);
+    deviceSignalSentFor.current = null;
+    quickEnrollSettled.current = null;
+    explicitSignInRef.current = false;
+    expiringRef.current = false;
+  }, []);
 
   const loadProfile = useCallback((userId: string): Promise<Profile | null> => {
     // The auth listener and the sign-in call can both ask for the profile at
@@ -153,7 +180,68 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (data.user) await loadProfile(data.user.id);
   }, [loadProfile]);
 
-  // Initial session check.
+  const ensureClaimed = useCallback(async (activeSession: Session | null, force: boolean): Promise<boolean> => {
+    const sessionId = sessionIdFromSession(activeSession);
+    if (!sessionId) return false;
+    return claimActiveSession(sessionId, force);
+  }, []);
+
+  const abandonSignIn = useCallback(async () => {
+    activeUserRef.current = null;
+    try {
+      const { data } = await supabase.auth.getSession();
+      const sessionId = sessionIdFromSession(data.session);
+      if (sessionId) {
+        await Promise.race([releaseActiveSession(sessionId).catch(() => undefined), wait(1500)]);
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      await Promise.race([
+        supabase.auth.signOut({ scope: 'local' }).catch(() => undefined),
+        wait(2500),
+      ]);
+    } catch {
+      // ignore
+    }
+    clearSessionState();
+  }, [clearSessionState]);
+
+  // Another device signed in with this account: drop this device's local
+  // session only (never global sign-out, which would kick the new device).
+  const handleSessionReplaced = useCallback(async () => {
+    if (replacingRef.current) return;
+    replacingRef.current = true;
+    try {
+      const uid = activeUserRef.current;
+      if (uid) clearSessionDeadline(uid);
+      markSessionReplaced();
+      try {
+        await Promise.race([
+          supabase.auth.signOut({ scope: 'local' }).catch(() => undefined),
+          wait(4000),
+        ]);
+      } catch {
+        // ignore
+      }
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (data.session) await supabase.auth.signOut({ scope: 'local' });
+      } catch {
+        // ignore
+      }
+      queryClient.clear();
+      activeUserRef.current = null;
+      clearSessionState();
+    } finally {
+      replacingRef.current = false;
+    }
+  }, [clearSessionState, queryClient]);
+
+  // Initial session check: an existing session must still be the account's
+  // active session before any profile data is loaded, otherwise this device
+  // was replaced by a newer sign-in.
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let cancelled = false;
@@ -161,11 +249,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const { data } = await supabase.auth.getSession();
         if (cancelled) return;
-        activeUserRef.current = data.session?.user.id ?? null;
-        setSession(data.session);
-        if (data.session?.user) {
-          await Promise.all([loadProfile(data.session.user.id), refreshSettings()]);
+        const existing = data.session;
+        activeUserRef.current = existing?.user.id ?? null;
+        if (!existing?.user) {
+          setSession(null);
+          return;
         }
+        setSession(existing);
+        let active = false;
+        try {
+          active = await ensureClaimed(existing, false);
+        } catch {
+          if (!cancelled) setProfileError('Could not reach the server. Check your connection and reload.');
+          return;
+        }
+        if (cancelled) return;
+        if (!active) {
+          await handleSessionReplaced();
+          return;
+        }
+        await Promise.all([loadProfile(existing.user.id), refreshSettings()]);
       } catch {
         if (!cancelled) setProfileError('Could not reach the server. Check your connection and reload.');
       } finally {
@@ -175,32 +278,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
       const previousUserId = activeUserRef.current;
-      activeUserRef.current = nextSession?.user.id ?? null;
-      setSession(nextSession);
       if (event === 'SIGNED_OUT' || !nextSession) {
         if (previousUserId) clearSessionDeadline(previousUserId);
-        setSessionDeadline(null);
-        pendingProfileRef.current = null;
-        setProfileLoading(false);
-        setProfile(null);
-        setProfileError(null);
-        deviceSignalSentFor.current = null;
-        quickEnrollSettled.current = null;
-        explicitSignInRef.current = false;
-      } else if (event === 'SIGNED_IN' && nextSession.user) {
-        // Defer DB work out of the callback (Supabase warns about awaiting inside it).
-        setTimeout(() => {
-          void loadProfile(nextSession.user.id);
-          void refreshSettings();
-        }, 0);
+        activeUserRef.current = null;
+        clearSessionState();
+        return;
       }
+      // Explicit sign-in helpers claim the active session before loading the
+      // profile, so the listener only mirrors the session state.
+      activeUserRef.current = nextSession.user.id;
+      setSession(nextSession);
     });
 
     return () => {
       cancelled = true;
       sub.subscription.unsubscribe();
     };
-  }, [loadProfile, refreshSettings]);
+  }, [clearSessionState, ensureClaimed, handleSessionReplaced, loadProfile, refreshSettings]);
 
   // Once signed in with a usable profile: re-attach push to this account and
   // (once per browser session) send the hashed device signal.
@@ -230,6 +324,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void enrollQuickLogin(profile).catch(() => undefined);
   }, [session, profile]);
 
+  // Single-device enforcement: poll the lightweight RPC and also re-check when
+  // the tab regains focus/visibility. If another device signed in, sign out
+  // locally and show the explanation on the login page. Network errors are
+  // ignored so a flaky connection never signs anyone out.
+  useEffect(() => {
+    if (!session?.user || !profile) return;
+    const sessionId = sessionIdFromSession(session);
+    if (!sessionId) return;
+    let stopped = false;
+    let checking = false;
+    const verify = async () => {
+      if (stopped || checking || replacingRef.current) return;
+      checking = true;
+      try {
+        const active = await checkActiveSession(sessionId);
+        if (!stopped && active === false) {
+          // Guard against a local session rotation (e.g. password re-auth)
+          // that happened before React re-rendered this effect.
+          const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+          const latestSessionId = sessionIdFromSession(data.session);
+          if (latestSessionId && latestSessionId !== sessionId) return;
+          stopped = true;
+          await handleSessionReplaced();
+        }
+      } catch {
+        // Keep the session on a network hiccup; try again next tick.
+      } finally {
+        checking = false;
+      }
+    };
+    const interval = window.setInterval(() => void verify(), 4000);
+    const onFocus = () => void verify();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void verify();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stopped = true;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [session, profile, handleSessionReplaced]);
+
   const signInWithPassword = useCallback(
     async (regNoInput: string, password: string) => {
       if (!isSupabaseConfigured) throw new Error('Supabase is not configured for this build.');
@@ -241,17 +380,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSigningIn(true);
       explicitSignInRef.current = true;
       quickEnrollSettled.current = null;
+      let obtained = false;
       try {
         const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail(regNo), password });
         if (error) throw new Error(friendlyAuthError(error));
-        if (data.session?.user) {
-          await Promise.all([loadProfile(data.session.user.id), refreshSettings()]);
-        }
+        if (!data.session?.user) throw new Error('Sign-in failed. Please try again.');
+        obtained = true;
+        const active = await ensureClaimed(data.session, true);
+        if (!active) throw new Error('Could not start your session on this device. Please try again.');
+        await Promise.all([loadProfile(data.session.user.id), refreshSettings()]);
+      } catch (error) {
+        if (obtained) await abandonSignIn();
+        throw error;
       } finally {
         setSigningIn(false);
       }
     },
-    [loadProfile, refreshSettings],
+    [abandonSignIn, ensureClaimed, loadProfile, refreshSettings],
   );
 
   const signInWithPasskey = useCallback(
@@ -263,17 +408,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSigningIn(true);
       explicitSignInRef.current = true;
       quickEnrollSettled.current = null;
+      let obtained = false;
       try {
         await passkeySignIn(regNo);
-        const { data } = await supabase.auth.getUser();
-        if (data.user) await Promise.all([loadProfile(data.user.id), refreshSettings()]);
+        obtained = true;
+        const { data } = await supabase.auth.getSession();
+        const activeSession = data.session;
+        if (!activeSession?.user) throw new Error('Sign-in failed. Please try again.');
+        const active = await ensureClaimed(activeSession, true);
+        if (!active) throw new Error('Could not start your session on this device. Please try again.');
+        await Promise.all([loadProfile(activeSession.user.id), refreshSettings()]);
       } catch (error) {
+        if (obtained) await abandonSignIn();
         throw new Error(friendlyAuthError(error), { cause: error });
       } finally {
         setSigningIn(false);
       }
     },
-    [loadProfile, refreshSettings],
+    [abandonSignIn, ensureClaimed, loadProfile, refreshSettings],
   );
 
   const signInWithQuickLogin = useCallback(async () => {
@@ -283,16 +435,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSigningIn(true);
     explicitSignInRef.current = false;
     quickEnrollSettled.current = null;
+    let obtained = false;
     try {
       await quickSignIn();
-      const { data } = await supabase.auth.getUser();
-      if (data.user) await Promise.all([loadProfile(data.user.id), refreshSettings()]);
+      obtained = true;
+      const { data } = await supabase.auth.getSession();
+      const activeSession = data.session;
+      if (!activeSession?.user) throw new Error('Quick sign-in failed. Sign in with your password instead.');
+      const active = await ensureClaimed(activeSession, true);
+      if (!active) throw new Error('Could not start your session on this device. Please try again.');
+      await Promise.all([loadProfile(activeSession.user.id), refreshSettings()]);
     } catch (error) {
+      if (obtained) await abandonSignIn();
       throw new Error(friendlyAuthError(error), { cause: error });
     } finally {
       setSigningIn(false);
     }
-  }, [loadProfile, refreshSettings]);
+  }, [abandonSignIn, ensureClaimed, loadProfile, refreshSettings]);
 
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
@@ -307,12 +466,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       // Re-authenticate with the current password before accepting a new one.
       // This works even when the hosted "require current password" setting is off.
-      const { error: verifyError } = await supabase.auth.signInWithPassword({ email, password: currentPassword });
+      const { data: verifyData, error: verifyError } = await supabase.auth.signInWithPassword({
+        email,
+        password: currentPassword,
+      });
       if (verifyError) {
         if (/invalid login credentials|invalid_credentials/i.test(verifyError.message)) {
           throw new Error('Current password is incorrect.');
         }
         throw new Error(friendlyAuthError(verifyError));
+      }
+      if (verifyData.session) {
+        // Re-authentication gives this browser a fresh auth session; claim it
+        // as the active device session before calling any protected RPC.
+        activeUserRef.current = verifyData.session.user.id;
+        setSession(verifyData.session);
+        let claimed: boolean;
+        try {
+          claimed = await ensureClaimed(verifyData.session, true);
+        } catch {
+          throw new Error('Could not reach the server to verify your current password. Please try again.');
+        }
+        if (!claimed) throw new Error('Could not verify your session. Please try again.');
       }
 
       const { error } = await supabase.auth.updateUser({ password: newPassword, current_password: currentPassword });
@@ -336,22 +511,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await refreshProfile();
       queryClient.clear();
     },
-    [profile, queryClient, refreshProfile, session],
+    [ensureClaimed, profile, queryClient, refreshProfile, session],
   );
 
   const signOut = useCallback(async () => {
     const uid = activeUserRef.current;
     if (uid) clearSessionDeadline(uid);
     setSessionDeadline(null);
-    // Never let a slow service worker or network call keep a user signed in.
-    await Promise.race([
-      disablePush().catch(() => undefined),
-      new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
-    ]);
+    let sessionId: string | null;
+    try {
+      const { data } = await supabase.auth.getSession();
+      sessionId = sessionIdFromSession(data.session);
+    } catch {
+      sessionId = null;
+    }
+    // Clean up push while this session is still active, then release only this
+    // device's active-session marker and sign out locally (never global, which
+    // would also revoke a newer device's session).
+    await Promise.race([disablePush().catch(() => undefined), wait(1500)]);
+    if (sessionId) {
+      await Promise.race([releaseActiveSession(sessionId).catch(() => undefined), wait(1500)]);
+    }
     try {
       await Promise.race([
-        supabase.auth.signOut().catch(() => undefined),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 4000)),
+        supabase.auth.signOut({ scope: 'local' }).catch(() => undefined),
+        wait(4000),
       ]);
     } catch {
       // Even if the server cannot be reached, clear the local session below.
@@ -364,14 +548,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     queryClient.clear();
     activeUserRef.current = null;
-    pendingProfileRef.current = null;
-    quickEnrollSettled.current = null;
-    explicitSignInRef.current = false;
-    expiringRef.current = false;
-    setProfileLoading(false);
-    setProfile(null);
-    setSession(null);
-  }, [queryClient]);
+    clearSessionState();
+  }, [clearSessionState, queryClient]);
 
   // Students are signed out automatically 3 minutes after signing in. The
   // deadline survives reloads, and the timer resets only on a fresh sign-in.

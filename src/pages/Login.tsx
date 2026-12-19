@@ -8,6 +8,7 @@ import { normalizeRegNo } from '../lib/validation';
 import { passkeysSupported } from '../lib/passkeys';
 import { clearStoredQuickLogin, readStoredQuickLogin, type StoredQuickLogin } from '../lib/quickLogin';
 import { consumeSessionExpired } from '../lib/sessionTimer';
+import { consumeSessionReplaced } from '../lib/sessionGuard';
 import { errorMessage } from '../lib/api';
 
 type Mode = 'password' | 'passkey';
@@ -19,6 +20,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sessionExpired] = useState(() => consumeSessionExpired());
+  const [sessionReplaced] = useState(() => consumeSessionReplaced());
   const [quick, setQuick] = useState<StoredQuickLogin | null>(() => readStoredQuickLogin());
   const supportsPasskeys = passkeysSupported();
 
@@ -85,7 +87,12 @@ export default function LoginPage() {
         </div>
 
         <Card className="p-6 sm:p-7">
-          {sessionExpired ? (
+          {sessionReplaced ? (
+            <Notice tone="warning" className="mb-5" role="status">
+              You were signed out because this account signed in on another device. Only one device can be signed in at a time - sign in
+              here again if you want to use this device instead.
+            </Notice>
+          ) : sessionExpired ? (
             <Notice tone="warning" className="mb-5" role="status">
               You were signed out automatically because the 3-minute session limit ended. Sign in again to continue.
             </Notice>
@@ -222,8 +229,9 @@ export default function LoginPage() {
         <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-line bg-surface/60 px-4 py-3 text-sm text-muted">
           <ShieldCheck aria-hidden className="mt-0.5 size-4.5 shrink-0 text-accent" />
           <p>
-            Accounts are created by your college admin. If you forgot your password, ask your CR, LR or admin to reset it — you will get a
-            new temporary password. Five wrong attempts lock sign-in for 10 minutes.
+            Accounts are created by your college admin. If you forgot your password, ask your CR, LR or admin to reset it - you will get a
+            new temporary password. Five wrong attempts lock sign-in for 10 minutes. Only one device can be signed in to an account at a
+            time; signing in elsewhere signs this device out.
           </p>
         </div>
       </div>

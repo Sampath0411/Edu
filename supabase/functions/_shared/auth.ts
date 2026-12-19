@@ -36,6 +36,40 @@ export function anonClient(): SupabaseClient {
   });
 }
 
+function sessionIdFromAccessToken(token: string | null | undefined): string | null {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length < 2) return null;
+  try {
+    const normalized = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = normalized.length % 4;
+    const binary = atob(pad ? normalized + '='.repeat(4 - pad) : normalized);
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const payload = JSON.parse(new TextDecoder().decode(bytes)) as { session_id?: unknown };
+    return typeof payload.session_id === 'string' && payload.session_id.trim() ? payload.session_id.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Make this auth session the account's single active session (Edge Function logins). */
+export async function claimSessionForProfile(
+  admin: SupabaseClient,
+  profileId: string,
+  accessToken: string,
+): Promise<void> {
+  const sessionId = sessionIdFromAccessToken(accessToken);
+  if (!sessionId) throw new HttpError(500, 'Could not start your session. Try signing in with your password.');
+  const { data, error } = await admin.rpc('service_claim_active_session', {
+    p_profile: profileId,
+    p_session_id: sessionId,
+  });
+  if (error || !data) {
+    console.error('session claim failed', error?.message);
+    throw new HttpError(500, 'Could not start your session. Try signing in with your password.');
+  }
+}
+
 function bearer(req: Request): string | null {
   const header = req.headers.get('authorization') ?? req.headers.get('Authorization');
   if (!header) return null;
@@ -53,6 +87,19 @@ export async function requireCaller(req: Request): Promise<CallerProfile> {
   if (error || !data.user) throw new HttpError(401, 'Your session has expired. Sign in again.');
 
   const admin = serviceClient();
+  const sessionId = sessionIdFromAccessToken(token);
+  const { data: active, error: activeError } = await admin.rpc('service_active_session_matches', {
+    p_profile: data.user.id,
+    p_session_id: sessionId,
+  });
+  if (activeError) {
+    console.error('session check failed', activeError.message);
+    throw new HttpError(500, 'Could not verify your session. Please try again.');
+  }
+  if (!active) {
+    throw new HttpError(401, 'This account was signed in on another device. Sign in again to continue.');
+  }
+
   const { data: profile, error: profileError } = await admin
     .from('profiles')
     .select('id, reg_no, full_name, role, section_id, must_change_password, contact_email')

@@ -17,7 +17,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from 'npm:@
 
 import { HttpError, fail, json, methodNotAllowed, preflight, readJson } from '../_shared/http.ts';
 import { allowedOrigins } from '../_shared/http.ts';
-import { anonClient, requireCaller, serviceClient, syntheticEmail } from '../_shared/auth.ts';
+import { anonClient, claimSessionForProfile, requireCaller, serviceClient, syntheticEmail } from '../_shared/auth.ts';
 import { normalizeRegNo, REG_NO_RE } from '../_shared/util.ts';
 
 const RP_NAME = 'Student Attendance';
@@ -336,6 +336,7 @@ Deno.serve(async (req) => {
         console.error('passkey session exchange failed', otpError?.message);
         throw new HttpError(500, 'Could not start your session. Try signing in with your password.');
       }
+      await claimSessionForProfile(db, profile.id, otpData.session.access_token);
 
       return json(req, {
         session: {
