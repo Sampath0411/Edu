@@ -1,14 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, BellRing, BookOpen, CalendarDays, CheckCircle2, Clock, Coffee, Fingerprint, MapPin, TrendingUp } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { PageHeading } from '../../components/layout';
 import { useToast } from '../../components/overlays';
 import { Badge, Button, Card, EmptyState, ErrorState, Notice, RiskPill, SectionTitle, Skeleton, SkeletonCard, cx, riskSoftClass, riskTextClass } from '../../components/ui';
-import { useHolidays, useMyAttendance, useNotifications, usePasskeys, useSectionSessions, useSectionSubjects, useTimetable } from '../../hooks/queries';
+import { useHolidays, useMyAttendance, useNotifications, useSectionSessions, useSectionSubjects, useTimetable } from '../../hooks/queries';
 import { errorMessage } from '../../lib/api';
-import { passkeysSupported, registerPasskey } from '../../lib/passkeys';
+import { enrollQuickLogin, readStoredQuickLogin } from '../../lib/quickLogin';
 import {
   attendancePercentRounded,
   formatPercent,
@@ -47,25 +46,45 @@ export default function StudentHomePage() {
   const holidaysQuery = useHolidays();
   const todaySessionsQuery = useSectionSessions(sectionId, today, today);
   const notificationsQuery = useNotifications();
-  const passkeysQuery = usePasskeys();
-  const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [fingerprintBusy, setFingerprintBusy] = useState(false);
-  const [fingerprintError, setFingerprintError] = useState<string | null>(null);
-  const showFingerprintSetup =
-    passkeysSupported() && passkeysQuery.isSuccess && (passkeysQuery.data ?? []).length === 0;
+  const quickRegNo = profile?.reg_no ?? null;
+  const [quickState, setQuickState] = useState<'checking' | 'on' | 'off'>(() =>
+    quickRegNo && readStoredQuickLogin()?.regNo === quickRegNo ? 'on' : 'checking',
+  );
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
 
-  async function handleSetUpFingerprint() {
-    setFingerprintError(null);
-    setFingerprintBusy(true);
+  // The quick-login token is issued right after sign-in; wait briefly for it
+  // before offering the manual fallback button.
+  useEffect(() => {
+    if (!quickRegNo) return;
+    if (readStoredQuickLogin()?.regNo === quickRegNo) return;
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      if (readStoredQuickLogin()?.regNo === quickRegNo) {
+        setQuickState('on');
+        window.clearInterval(timer);
+      } else if (Date.now() - started > 6000) {
+        setQuickState('off');
+        window.clearInterval(timer);
+      }
+    }, 400);
+    return () => window.clearInterval(timer);
+  }, [quickRegNo]);
+
+  async function handleEnableQuick() {
+    if (!profile) return;
+    setQuickError(null);
+    setQuickBusy(true);
     try {
-      await registerPasskey('This device');
-      await queryClient.invalidateQueries({ queryKey: ['passkeys'] });
-      toast('Fingerprint login is on. Next time choose Passkey on the sign-in screen.', 'success');
+      const ok = await enrollQuickLogin(profile);
+      if (!ok) throw new Error('Could not turn on fingerprint sign-in on this browser. Please try again.');
+      setQuickState('on');
+      toast(`Fingerprint sign-in is on. Next time tap Continue as ${profile.reg_no}.`, 'success');
     } catch (err) {
-      setFingerprintError(errorMessage(err, 'Could not set up fingerprint login. Please try again.'));
+      setQuickError(errorMessage(err, 'Could not turn on fingerprint sign-in. Please try again.'));
     } finally {
-      setFingerprintBusy(false);
+      setQuickBusy(false);
     }
   }
 
@@ -160,45 +179,60 @@ export default function StudentHomePage() {
         </Link>
       ) : null}
 
-      {/* Fingerprint onboarding */}
-      {showFingerprintSetup ? (
-        <section aria-label="Fingerprint login">
+      {/* Fingerprint sign-in status (FingerprintJS quick login) */}
+      {quickState !== 'checking' ? (
+        <section aria-label="Fingerprint sign-in">
           <Card className="overflow-hidden">
             <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:gap-5 sm:p-6">
-              <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent">
+              <span
+                className={cx(
+                  'inline-flex size-12 shrink-0 items-center justify-center rounded-2xl',
+                  quickState === 'on' ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-muted',
+                )}
+              >
                 <Fingerprint aria-hidden className="size-6" />
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-display text-xl leading-tight font-semibold tracking-tight text-ink">
-                    Sign in with your fingerprint
+                    {quickState === 'on' ? 'Fingerprint sign-in is on' : 'Sign in faster next time'}
                   </h2>
-                  <Badge tone="accent">Optional</Badge>
+                  {quickState === 'on' ? (
+                    <Badge tone="accent" dot>
+                      Ready
+                    </Badge>
+                  ) : null}
                 </div>
                 <p className="mt-1 text-sm leading-relaxed text-muted">
-                  Save this device once. Next time, open the sign-in screen, choose Passkey, and confirm with your
-                  fingerprint, face, or screen lock - no password needed.
+                  {quickState === 'on'
+                    ? `Next time you sign in, just tap "Continue as ${profile?.reg_no}" on the sign-in screen. No password and no Google prompt - this browser's fingerprint is matched to a private device token.`
+                    : `Turn on one-tap fingerprint sign-in for this browser. Next time you just tap "Continue as ${profile?.reg_no ?? ''}" - no password needed.`}
                 </p>
               </div>
-              <Button
-                type="button"
-                icon={Fingerprint}
-                loading={fingerprintBusy}
-                onClick={() => void handleSetUpFingerprint()}
-                className="shrink-0 self-start sm:self-center"
-              >
-                Set up fingerprint login
-              </Button>
+              {quickState === 'on' ? (
+                <Link
+                  to="/settings"
+                  className="inline-flex min-h-9 shrink-0 items-center gap-1 self-start rounded-lg px-2 text-sm font-semibold text-accent hover:underline sm:self-center"
+                >
+                  Manage <ArrowRight aria-hidden className="size-4" />
+                </Link>
+              ) : (
+                <Button
+                  type="button"
+                  icon={Fingerprint}
+                  loading={quickBusy}
+                  onClick={() => void handleEnableQuick()}
+                  className="shrink-0 self-start sm:self-center"
+                >
+                  Turn on fingerprint sign-in
+                </Button>
+              )}
             </div>
-            {fingerprintError ? (
+            {quickError ? (
               <div className="px-5 pb-5 sm:px-6 sm:pb-6">
-                <Notice tone="danger">{fingerprintError}</Notice>
+                <Notice tone="danger">{quickError}</Notice>
               </div>
-            ) : (
-              <p className="border-t border-line bg-bg-tint/50 px-5 py-2.5 text-xs text-muted sm:px-6">
-                You can remove this passkey any time in Settings.
-              </p>
-            )}
+            ) : null}
           </Card>
         </section>
       ) : null}

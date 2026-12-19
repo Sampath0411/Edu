@@ -10,7 +10,6 @@ import type {
   Dispute,
   Notification,
   NotificationPreference,
-  Passkey,
   Profile,
   Section,
   SectionNotice,
@@ -47,18 +46,6 @@ export const queryKeys = {
 
 export function useMyAttendance() {
   return useQuery({ queryKey: queryKeys.myAttendance, queryFn: getMyAttendance });
-}
-
-/** Passkeys belonging to the signed-in account (RLS-scoped). */
-export function usePasskeys() {
-  return useQuery({
-    queryKey: ['passkeys'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('passkeys').select('*').order('created_at', { ascending: false });
-      if (error) throw new Error(error.message);
-      return (data ?? []) as Passkey[];
-    },
-  });
 }
 
 export interface HistoryRecord {

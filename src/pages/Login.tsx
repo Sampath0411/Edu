@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Check, Fingerprint, KeyRound, ShieldCheck, Sparkles } from 'lucide-react';
+import { Check, Fingerprint, KeyRound, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { homePathFor, ThemeToggle } from '../components/layout';
 import { Button, Field, Input, Logo, Notice, PasswordInput, SegmentedControl } from '../components/ui';
@@ -224,38 +224,44 @@ export default function LoginPage() {
               ) : null}
 
               {quick ? (
-                <div className="mb-5 rounded-2xl border border-dashed border-accent/45 bg-accent-soft/60 p-4">
-                  <div className="flex items-center gap-3">
-                    <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface text-accent shadow-soft">
-                      <Sparkles aria-hidden className="size-5" />
+                <div className="mb-5">
+                  <div className="rounded-2xl border border-accent/35 bg-accent-soft/70 p-5 text-center">
+                    <span className="inline-flex size-16 items-center justify-center rounded-full bg-surface text-accent shadow-soft">
+                      <Fingerprint aria-hidden className="size-8" strokeWidth={1.75} />
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold text-ink">{quick.fullName || quick.regNo}</p>
-                      <p className="text-xs text-muted">{quick.regNo} · quick sign-in remembered on this device</p>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    size="lg"
-                    fullWidth
-                    className="mt-3.5"
-                    icon={Fingerprint}
-                    loading={signingIn}
-                    onClick={() => void handleQuick()}
-                  >
-                    Continue as {quick.regNo}
-                  </Button>
-                  <p className="mt-2.5 text-center text-xs text-muted">
-                    Not you?{' '}
-                    <button
+                    <p className="login-kicker mt-3">Fingerprint sign-in</p>
+                    <p className="mt-1 truncate font-display text-xl leading-tight font-semibold text-ink">
+                      {quick.fullName || quick.regNo}
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted">{quick.regNo} · remembered on this device</p>
+                    <Button
                       type="button"
-                      className="font-semibold text-accent underline underline-offset-2 hover:text-accent-hover"
-                      onClick={forgetQuickDevice}
-                      disabled={signingIn}
+                      size="lg"
+                      fullWidth
+                      className="mt-4"
+                      icon={Fingerprint}
+                      loading={signingIn}
+                      onClick={() => void handleQuick()}
                     >
-                      Sign in with your password instead
-                    </button>
-                  </p>
+                      Continue as {quick.regNo}
+                    </Button>
+                    <p className="mt-2.5 text-center text-xs text-muted">
+                      Not you?{' '}
+                      <button
+                        type="button"
+                        className="font-semibold text-accent underline underline-offset-2 hover:text-accent-hover"
+                        onClick={forgetQuickDevice}
+                        disabled={signingIn}
+                      >
+                        Sign in with your password instead
+                      </button>
+                    </p>
+                  </div>
+                  <div className="mt-5 flex items-center gap-3 text-[0.6875rem] font-semibold tracking-[0.14em] text-muted uppercase">
+                    <span className="h-px flex-1 bg-line" />
+                    Or sign in another way
+                    <span className="h-px flex-1 bg-line" />
+                  </div>
                 </div>
               ) : null}
 
@@ -344,7 +350,7 @@ export default function LoginPage() {
                     Continue with passkey
                   </Button>
                   <p className="text-center text-sm text-muted">
-                    After signing in, set up fingerprint login in one tap on your home screen.
+                    Passkeys are optional and can be added any time in Settings.
                   </p>
                 </div>
               )}
