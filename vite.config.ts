@@ -51,10 +51,11 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         globIgnores: [
           '**/node_modules/**/*',
-          '**/exceljs-*.js',
-          '**/jspdf-*.js',
-          '**/export-*.js',
+          '**/exceljs*.js',
+          '**/jspdf*.js',
+          '**/html2canvas-*.js',
           '**/index.es-*.js',
+          '**/purify.es-*.js',
         ],
         maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
       },
@@ -66,25 +67,6 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/exceljs') || id.includes('node_modules/jszip')) return 'exceljs';
-          if (
-            id.includes('node_modules/jspdf') ||
-            id.includes('node_modules/jspdf-autotable') ||
-            id.includes('node_modules/fflate') ||
-            id.includes('node_modules/fast-png') ||
-            id.includes('node_modules/html2canvas')
-          ) {
-            return 'jspdf';
-          }
-          if (id.includes('node_modules/@simplewebauthn')) return 'webauthn';
-          if (id.includes('node_modules/@fingerprintjs')) return 'fingerprint';
-          return undefined;
-        },
-      },
-    },
   },
   test: {
     include: ['src/**/*.test.ts'],

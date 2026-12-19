@@ -4,7 +4,8 @@
 // Edge Function. Offline attendance marking is handled by the IndexedDB queue
 // in the page itself; this worker never touches attendance data.
 
-import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
+import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
+import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { clientsClaim } from 'workbox-core';
 
 declare let self: ServiceWorkerGlobalScope & {
@@ -21,6 +22,10 @@ interface PushPayload {
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 clientsClaim();
+
+// Serve the precached app shell for every in-app route (e.g. /mark, /settings)
+// so the app opens when offline, not just requests for exact precached files.
+registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html')));
 
 // The page asks the waiting worker to take over when the user accepts an update.
 self.addEventListener('message', (event) => {

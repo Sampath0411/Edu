@@ -41,7 +41,7 @@ src/                    React app
     admin/              Admin (students, import, representatives, rules)
   sw.ts                 Service worker (precache + push + notification click)
 supabase/
-  migrations/           11 SQL migrations (schema, RLS, attendance logic, RPCs, grants, …)
+  migrations/           12 SQL migrations (schema, RLS, attendance logic, RPCs, grants, …)
   seed.sql              Demo data (see below)
   functions/            Edge Functions (admin-import-students, admin-manage-reps,
                         admin-reset-password, device-signal, notify-dispatch, passkeys, quick-login)
@@ -110,6 +110,7 @@ Or run each file with `psql` / the SQL editor against the `postgres` role. The o
 9. `…000900_passkey_helpers.sql` — service-role-only WebAuthn challenge helpers
 10. `…001000_dispatch_helpers.sql` — enqueue/claim helpers for the notification dispatcher
 11. `…19000100_quick_login.sql` — Fingerprint-bound quick sign-in device tokens and service-role helpers
+12. `…19000200_quick_login_keep_tokens.sql` — keep prior browser tokens valid while capping active tokens per profile + fingerprint
 
 If `pg_cron` / `pg_net` are not enabled yet on your project:
 

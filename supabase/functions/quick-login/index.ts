@@ -155,9 +155,13 @@ Deno.serve(async (req) => {
       const caller = await requireCaller(req);
       const rawToken = typeof body.token === 'string' ? body.token.trim() : '';
       const tokenHash = rawToken ? await sha256Hex(rawToken) : null;
+      const rawVisitor = typeof body.visitor_id === 'string' ? body.visitor_id.trim() : '';
+      const visitorHash =
+        rawVisitor.length >= 8 && rawVisitor.length <= 256 ? await hmacHex(rawVisitor, deviceSecret()) : null;
       const { data, error } = await db.rpc('quick_login_revoke', {
         p_profile: caller.id,
         p_token_hash: tokenHash,
+        p_visitor_hash: visitorHash,
       });
       if (error) throw new HttpError(500, 'Could not turn off quick sign-in.');
       return json(req, { revoked: Number(data ?? 0) });

@@ -180,10 +180,15 @@ export async function quickSignIn(): Promise<void> {
 export async function revokeQuickLogin(): Promise<void> {
   const stored = readStoredQuickLogin();
   try {
-    const { data } = await supabase.auth.getSession();
-    const accessToken = data.session?.access_token;
+    const [visitorId, sessionResult] = await Promise.all([getVisitorId(), supabase.auth.getSession()]);
+    const accessToken = sessionResult.data.session?.access_token;
     if (accessToken) {
-      await postQuickLogin({ action: 'revoke', token: stored?.token ?? null }, accessToken);
+      // Revoke every token issued to this browser fingerprint, not just the
+      // one currently stored, so turning quick sign-in off really turns it off.
+      await postQuickLogin(
+        { action: 'revoke', token: stored?.token ?? null, visitor_id: visitorId },
+        accessToken,
+      );
     }
   } catch {
     // Local removal still disables quick sign-in on this browser.
