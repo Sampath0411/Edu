@@ -1,7 +1,7 @@
 // Passkey (WebAuthn) client helpers. @simplewebauthn/browser is loaded lazily
 // so it stays out of the main bundle.
 
-import { passkeyRequest } from './api';
+import { ApiError, passkeyRequest } from './api';
 import { supabase } from './supabase';
 import type { Passkey } from '../types';
 
@@ -21,6 +21,19 @@ export async function platformAuthenticatorAvailable(): Promise<boolean> {
     return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
   } catch {
     return false;
+  }
+}
+
+async function signalUnknownCredential(credentialId: string): Promise<void> {
+  try {
+    const api = PublicKeyCredential as unknown as {
+      signalUnknownCredential?: (options: { rpId: string; credentialId: string }) => Promise<void>;
+    };
+    if (typeof api.signalUnknownCredential === 'function') {
+      await api.signalUnknownCredential({ rpId: window.location.hostname, credentialId });
+    }
+  } catch {
+    // Best effort; the server message already tells the user what to do.
   }
 }
 
@@ -89,14 +102,28 @@ export async function signInWithPasskey(regNo: string): Promise<PasskeyLoginResu
     throw friendlyWebAuthnError(error);
   }
 
-  const done = await passkeyRequest<{
+  let done: {
     session: { access_token: string; refresh_token: string };
     user: { must_change_password: boolean };
-  }>({
-    action: 'login-verify',
-    challenge_id: begin.challenge_id,
-    response: assertion,
-  });
+  };
+  try {
+    done = await passkeyRequest<{
+      session: { access_token: string; refresh_token: string };
+      user: { must_change_password: boolean };
+    }>({
+      action: 'login-verify',
+      challenge_id: begin.challenge_id,
+      response: assertion,
+    });
+  } catch (error) {
+    // If the server no longer knows this credential, ask the browser to drop
+    // it from its passkey picker (WebAuthn signalUnknownCredential).
+    const credentialId = (assertion as { id?: unknown } | null)?.id;
+    if (error instanceof ApiError && error.code === 'unknown_credential' && typeof credentialId === 'string') {
+      await signalUnknownCredential(credentialId);
+    }
+    throw error;
+  }
 
   const { error } = await supabase.auth.setSession({
     access_token: done.session.access_token,

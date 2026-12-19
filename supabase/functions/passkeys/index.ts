@@ -87,8 +87,8 @@ Deno.serve(async (req) => {
         attestationType: 'none',
         excludeCredentials,
         authenticatorSelection: {
-          residentKey: 'preferred',
-          userVerification: 'preferred',
+          residentKey: 'required',
+          userVerification: 'required',
         },
         timeout: 120_000,
       });
@@ -205,6 +205,20 @@ Deno.serve(async (req) => {
           id: p.credential_id,
           transports: normalizeTransports(p.transports),
         }));
+      } else {
+        // Discoverable sign-in: if the server has no passkeys at all there is
+        // nothing a browser picker could match (any passkey shown locally is
+        // stale, e.g. after an admin reset). Fail clearly before prompting.
+        const { count, error: countError } = await db
+          .from('passkeys')
+          .select('id', { count: 'exact', head: true });
+        if (countError) throw new HttpError(500, 'Could not load passkeys.');
+        if (!count) {
+          throw new HttpError(
+            404,
+            'No passkeys have been set up yet. Sign in with your password, then add a passkey under Settings > Security.',
+          );
+        }
       }
 
       // With no register number the browser shows its discoverable passkeys
@@ -212,7 +226,7 @@ Deno.serve(async (req) => {
       const authOptions = await generateAuthenticationOptions({
         rpID: rp,
         ...(allowCredentials ? { allowCredentials } : {}),
-        userVerification: 'preferred',
+        userVerification: 'required',
         timeout: 120_000,
       });
 
@@ -250,7 +264,18 @@ Deno.serve(async (req) => {
         .eq('credential_id', response.id);
       if (challenge.profile_id) passkeyQuery = passkeyQuery.eq('profile_id', challenge.profile_id);
       const { data: passkey } = await passkeyQuery.maybeSingle();
-      if (!passkey) throw new HttpError(400, 'Passkey sign-in could not be verified.');
+      if (!passkey) {
+        // The browser offered a credential the server does not know (removed
+        // by an admin/reset, or registered on another deployment). Tell the
+        // client to signal it as unknown so the browser can drop it, and show
+        // a clear path back to adding a fresh passkey.
+        return fail(
+          req,
+          404,
+          'This passkey is no longer registered. Sign in with your password, then add a new passkey under Settings > Security.',
+          { code: 'unknown_credential', credential_id: response.id },
+        );
+      }
 
       let verification;
       try {
