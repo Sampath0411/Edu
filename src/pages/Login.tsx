@@ -1,25 +1,43 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
-import { Fingerprint, KeyRound, ShieldCheck } from 'lucide-react';
+import { Fingerprint, KeyRound, ShieldCheck, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { homePathFor, ThemeToggle } from '../components/layout';
 import { Button, Card, Field, Input, Logo, Notice, PasswordInput, SegmentedControl } from '../components/ui';
 import { normalizeRegNo } from '../lib/validation';
 import { passkeysSupported } from '../lib/passkeys';
+import { clearStoredQuickLogin, readStoredQuickLogin, type StoredQuickLogin } from '../lib/quickLogin';
 import { errorMessage } from '../lib/api';
 
 type Mode = 'password' | 'passkey';
 
 export default function LoginPage() {
-  const { session, profile, mustChangePassword, signInWithPassword, signInWithPasskey, signingIn } = useAuth();
+  const { session, profile, mustChangePassword, signInWithPassword, signInWithPasskey, signInWithQuickLogin, signingIn } = useAuth();
   const [mode, setMode] = useState<Mode>('password');
   const [regNo, setRegNo] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [quick, setQuick] = useState<StoredQuickLogin | null>(() => readStoredQuickLogin());
   const supportsPasskeys = passkeysSupported();
 
   if (session && profile) {
     return <Navigate to={mustChangePassword ? '/change-password' : homePathFor(profile.role)} replace />;
+  }
+
+  async function handleQuick() {
+    setError(null);
+    try {
+      await signInWithQuickLogin();
+    } catch (err) {
+      setQuick(readStoredQuickLogin());
+      setError(errorMessage(err, 'Quick sign-in failed. Sign in with your password instead.'));
+    }
+  }
+
+  function forgetQuickDevice() {
+    clearStoredQuickLogin();
+    setQuick(null);
+    setError(null);
   }
 
   async function handlePassword(event: FormEvent) {
@@ -42,12 +60,8 @@ export default function LoginPage() {
 
   async function handlePasskey() {
     setError(null);
-    if (!regNo.trim()) {
-      setError('Enter your register number first, then use your passkey.');
-      return;
-    }
     try {
-      await signInWithPasskey(regNo);
+      await signInWithPasskey(regNo.trim());
     } catch (err) {
       setError(errorMessage(err, 'Passkey sign-in failed. Try your password instead.'));
     }
@@ -69,6 +83,44 @@ export default function LoginPage() {
         </div>
 
         <Card className="p-6 sm:p-7">
+          {quick ? (
+            <div className="mb-5 rounded-2xl border border-accent/35 bg-accent-soft/70 p-4">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface text-accent">
+                  <Sparkles aria-hidden className="size-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-ink">{quick.fullName || quick.regNo}</p>
+                  <p className="text-xs text-muted">
+                    {quick.regNo} · quick sign-in remembered on this device
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="lg"
+                fullWidth
+                className="mt-3.5"
+                icon={Fingerprint}
+                loading={signingIn}
+                onClick={() => void handleQuick()}
+              >
+                Continue as {quick.regNo}
+              </Button>
+              <p className="mt-2.5 text-center text-xs text-muted">
+                Not you?{' '}
+                <button
+                  type="button"
+                  className="font-semibold text-accent underline underline-offset-2 hover:text-accent-hover"
+                  onClick={forgetQuickDevice}
+                  disabled={signingIn}
+                >
+                  Sign in with your password instead
+                </button>
+              </p>
+            </div>
+          ) : null}
+
           {supportsPasskeys ? (
             <div className="mb-5 flex justify-center">
               <SegmentedControl<Mode>
@@ -87,7 +139,7 @@ export default function LoginPage() {
           ) : null}
 
           {error ? (
-            <Notice tone="danger" className="mb-4">
+            <Notice tone="danger" className="mb-4" role="alert">
               {error}
             </Notice>
           ) : null}
@@ -131,13 +183,17 @@ export default function LoginPage() {
             </form>
           ) : (
             <div className="space-y-4">
-              <Field label="Register number" htmlFor="regno-passkey" hint="Use the passkey saved on this device — fingerprint, face, or screen lock.">
+              <Field
+                label="Register number (optional)"
+                htmlFor="regno-passkey"
+                hint="Leave blank to pick a passkey saved for this site — fingerprint, face, or screen lock."
+              >
                 <Input
                   id="regno-passkey"
                   name="username"
                   value={regNo}
                   onChange={(e) => setRegNo(normalizeRegNo(e.target.value))}
-                  placeholder="23CS101"
+                  placeholder="Leave blank to choose a passkey"
                   autoComplete="username webauthn"
                   autoCapitalize="characters"
                   autoCorrect="off"

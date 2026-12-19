@@ -46,6 +46,13 @@ import {
   type PushSupport,
 } from '../lib/push';
 import { passkeysSupported, registerPasskey } from '../lib/passkeys';
+import {
+  clearStoredQuickLogin,
+  enrollQuickLogin,
+  readStoredQuickLogin,
+  revokeQuickLogin,
+  type StoredQuickLogin,
+} from '../lib/quickLogin';
 import { supabase } from '../lib/supabase';
 import { formatTimestamp, timeAgo } from '../lib/dates';
 import { checkPassword, passwordStrength, validateNewPassword } from '../lib/validation';
@@ -221,6 +228,30 @@ export default function SettingsPage() {
   });
   const [deviceToRemove, setDeviceToRemove] = useState<TrustedDevice | null>(null);
   const [deviceBusy, setDeviceBusy] = useState(false);
+  const [quickStored, setQuickStored] = useState<StoredQuickLogin | null>(() => readStoredQuickLogin());
+  const [quickBusy, setQuickBusy] = useState(false);
+  const quickIsOn = Boolean(profile && quickStored && quickStored.regNo === profile.reg_no);
+
+  async function handleQuickToggle(next: boolean) {
+    if (!profile) return;
+    setQuickBusy(true);
+    try {
+      if (next) {
+        const ok = await enrollQuickLogin(profile);
+        setQuickStored(readStoredQuickLogin());
+        toast(
+          ok ? 'Quick sign-in is on for this device.' : 'Could not turn on quick sign-in on this device.',
+          ok ? 'success' : 'error',
+        );
+      } else {
+        await revokeQuickLogin();
+        setQuickStored(null);
+        toast('Quick sign-in is off for this device.', 'success');
+      }
+    } finally {
+      setQuickBusy(false);
+    }
+  }
 
   async function handleRemoveDevice() {
     if (!deviceToRemove) return;
@@ -228,6 +259,11 @@ export default function SettingsPage() {
     try {
       const { error } = await supabase.from('trusted_devices').delete().eq('id', deviceToRemove.id);
       if (error) throw new Error(error.message);
+      // Removing this browser's recognised device also revokes its quick sign-in.
+      if (quickStored?.deviceRef && quickStored.deviceRef === deviceToRemove.visitor_hash.slice(0, 12)) {
+        clearStoredQuickLogin();
+        setQuickStored(null);
+      }
       toast('Device removed from your list.', 'success');
       setDeviceToRemove(null);
       await queryClient.invalidateQueries({ queryKey: ['trusted-devices'] });
@@ -518,6 +554,50 @@ export default function SettingsPage() {
               ))}
             </ul>
           )}
+        </Card>
+      </section>
+
+      {/* Quick sign-in */}
+      <section aria-label="Quick sign-in">
+        <SectionTitle
+          title="Quick sign-in"
+          subtitle="One tap on the sign-in screen using a device token bound to this browser's fingerprint."
+        />
+        <Card className="px-5 py-2 sm:px-6">
+          <div className="flex items-start justify-between gap-4 py-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <span
+                className={cx(
+                  'mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-xl',
+                  quickIsOn ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-muted',
+                )}
+              >
+                <Fingerprint aria-hidden className="size-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-semibold text-ink">Remember this device</p>
+                <p className="mt-0.5 text-sm text-muted">
+                  {quickIsOn
+                    ? 'On for this device — your name and register number appear on the sign-in screen for one-tap access.'
+                    : 'Off — sign in with your password or a passkey.'}
+                </p>
+              </div>
+            </div>
+            <Button
+              variant={quickIsOn ? 'secondary' : 'primary'}
+              size="sm"
+              className="shrink-0"
+              loading={quickBusy}
+              onClick={() => void handleQuickToggle(!quickIsOn)}
+            >
+              {quickIsOn ? 'Turn off' : 'Turn on'}
+            </Button>
+          </div>
+          <p className="border-t border-line py-3 text-xs text-muted">
+            FingerprintJS produces a browser visitor id that is HMAC-hashed on the server — the raw fingerprint is never
+            stored. The random device token stays in this browser only, expires after 30 days, and can be revoked here or
+            by removing this browser under Recognised devices.
+          </p>
         </Card>
       </section>
 

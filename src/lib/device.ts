@@ -21,6 +21,19 @@ async function loadVisitorId(): Promise<string | null> {
   }
 }
 
+/** FingerprintJS visitor id, loaded lazily and cached for the tab. */
+export async function getVisitorId(timeoutMs = 5000): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    return await Promise.race([
+      loadVisitorId(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+    ]);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Fire-and-forget device signal. Never throws, never blocks the UI.
  * Resolves to true when the server says this is a device the user hasn't used before.
@@ -28,10 +41,7 @@ async function loadVisitorId(): Promise<string | null> {
 export async function sendDeviceSignal(timeoutMs = 5000): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   try {
-    const visitorId = await Promise.race([
-      loadVisitorId(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
-    ]);
+    const visitorId = await getVisitorId(timeoutMs);
     if (!visitorId) return false;
     const result = await recordDeviceSignal(visitorId);
     return Boolean(result?.new_device);

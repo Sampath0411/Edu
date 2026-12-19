@@ -19,6 +19,7 @@ import { DEFAULT_SETTINGS, completePasswordChange, errorMessage, fetchSettings }
 import { signInWithPasskey as passkeySignIn } from '../lib/passkeys';
 import { disablePush, syncPushSubscription } from '../lib/push';
 import { sendDeviceSignal } from '../lib/device';
+import { enrollQuickLogin, quickSignIn, readStoredQuickLogin } from '../lib/quickLogin';
 import { validateNewPassword } from '../lib/validation';
 import type { AppSettings, Profile } from '../types';
 
@@ -33,9 +34,13 @@ interface AuthContextValue {
   signingIn: boolean;
   /** Set when a session exists but the profile could not be loaded. */
   profileError: string | null;
+  /** True while the signed-in user's profile is being fetched after sign-in. */
+  profileLoading: boolean;
   mustChangePassword: boolean;
   signInWithPassword: (regNo: string, password: string) => Promise<void>;
   signInWithPasskey: (regNo: string) => Promise<void>;
+  /** Fingerprint-bound one-tap sign-in using a token remembered on this device. */
+  signInWithQuickLogin: () => Promise<void>;
   changePassword: (newPassword: string) => Promise<void>;
   refreshProfile: () => Promise<void>;
   refreshSettings: () => Promise<void>;
@@ -63,28 +68,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [booting, setBooting] = useState(() => isSupabaseConfigured);
   const [signingIn, setSigningIn] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
-  const loadToken = useRef(0);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const activeUserRef = useRef<string | null>(null);
+  const pendingProfileRef = useRef<{ userId: string; promise: Promise<Profile | null> } | null>(null);
   const deviceSignalSentFor = useRef<string | null>(null);
+  const explicitSignInRef = useRef(false);
+  const quickEnrollSettled = useRef<string | null>(null);
 
-  const loadProfile = useCallback(async (userId: string): Promise<Profile | null> => {
-    const token = ++loadToken.current;
-    const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
-    if (token !== loadToken.current) return null; // a newer load started
-    if (error) {
-      setProfileError(
-        /failed to fetch|network/i.test(error.message)
-          ? 'Could not reach the server to load your profile.'
-          : 'Your profile could not be loaded. Ask your admin to check your account.',
-      );
-      return null;
-    }
-    if (!data) {
-      setProfileError('Your account is signed in but has no profile yet. Ask your admin to finish setting it up.');
-      return null;
-    }
-    setProfileError(null);
-    setProfile(data as Profile);
-    return data as Profile;
+  const loadProfile = useCallback((userId: string): Promise<Profile | null> => {
+    // The auth listener and the sign-in call can both ask for the profile at
+    // once. Share the in-flight request instead of racing two updates.
+    if (pendingProfileRef.current?.userId === userId) return pendingProfileRef.current.promise;
+    setProfileLoading(true);
+    const promise = (async (): Promise<Profile | null> => {
+      try {
+        const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
+        if (activeUserRef.current !== userId) return null; // signed out or switched user mid-request
+        if (error) {
+          setProfileError(
+            /failed to fetch|network/i.test(error.message)
+              ? 'Could not reach the server to load your profile.'
+              : 'Your profile could not be loaded. Ask your admin to check your account.',
+          );
+          return null;
+        }
+        if (!data) {
+          setProfileError('Your account is signed in but has no profile yet. Ask your admin to finish setting it up.');
+          return null;
+        }
+        setProfileError(null);
+        setProfile(data as Profile);
+        return data as Profile;
+      } catch {
+        if (activeUserRef.current === userId) {
+          setProfileError('Could not reach the server to load your profile. Check your connection and try again.');
+        }
+        return null;
+      } finally {
+        if (activeUserRef.current === userId && pendingProfileRef.current?.userId === userId) {
+          pendingProfileRef.current = null;
+          setProfileLoading(false);
+        }
+      }
+    })();
+    pendingProfileRef.current = { userId, promise };
+    return promise;
   }, []);
 
   const refreshSettings = useCallback(async () => {
@@ -109,6 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const { data } = await supabase.auth.getSession();
         if (cancelled) return;
+        activeUserRef.current = data.session?.user.id ?? null;
         setSession(data.session);
         if (data.session?.user) {
           await Promise.all([loadProfile(data.session.user.id), refreshSettings()]);
@@ -121,12 +150,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      activeUserRef.current = nextSession?.user.id ?? null;
       setSession(nextSession);
       if (event === 'SIGNED_OUT' || !nextSession) {
-        loadToken.current += 1;
+        pendingProfileRef.current = null;
+        setProfileLoading(false);
         setProfile(null);
         setProfileError(null);
         deviceSignalSentFor.current = null;
+        quickEnrollSettled.current = null;
+        explicitSignInRef.current = false;
       } else if (event === 'SIGNED_IN' && nextSession.user) {
         // Defer DB work out of the callback (Supabase warns about awaiting inside it).
         setTimeout(() => {
@@ -156,6 +189,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [session, profile, queryClient]);
 
+  // Fingerprint-bound quick sign-in: after an explicit password/passkey sign-in
+  // (and after the forced password change), issue a fresh device token. On a
+  // plain reload keep the existing token instead of rotating it.
+  useEffect(() => {
+    if (!session || !profile || profile.must_change_password) return;
+    if (quickEnrollSettled.current === profile.id) return;
+    const explicit = explicitSignInRef.current;
+    explicitSignInRef.current = false;
+    const stored = readStoredQuickLogin();
+    quickEnrollSettled.current = profile.id;
+    if (!explicit && stored && stored.regNo === profile.reg_no) return;
+    void enrollQuickLogin(profile).catch(() => undefined);
+  }, [session, profile]);
+
   const signInWithPassword = useCallback(
     async (regNoInput: string, password: string) => {
       if (!isSupabaseConfigured) throw new Error('Supabase is not configured for this build.');
@@ -163,6 +210,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!regNo) throw new Error('Enter your register number.');
       if (!password) throw new Error('Enter your password.');
       setSigningIn(true);
+      explicitSignInRef.current = true;
+      quickEnrollSettled.current = null;
       try {
         const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail(regNo), password });
         if (error) throw new Error(friendlyAuthError(error));
@@ -180,8 +229,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (regNoInput: string) => {
       if (!isSupabaseConfigured) throw new Error('Supabase is not configured for this build.');
       const regNo = formatRegNo(regNoInput);
-      if (!regNo) throw new Error('Enter your register number first.');
       setSigningIn(true);
+      explicitSignInRef.current = true;
+      quickEnrollSettled.current = null;
       try {
         await passkeySignIn(regNo);
         const { data } = await supabase.auth.getUser();
@@ -194,6 +244,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [loadProfile, refreshSettings],
   );
+
+  const signInWithQuickLogin = useCallback(async () => {
+    if (!isSupabaseConfigured) throw new Error('Supabase is not configured for this build.');
+    setSigningIn(true);
+    explicitSignInRef.current = false;
+    quickEnrollSettled.current = null;
+    try {
+      await quickSignIn();
+      const { data } = await supabase.auth.getUser();
+      if (data.user) await Promise.all([loadProfile(data.user.id), refreshSettings()]);
+    } catch (error) {
+      throw new Error(friendlyAuthError(error), { cause: error });
+    } finally {
+      setSigningIn(false);
+    }
+  }, [loadProfile, refreshSettings]);
 
   const changePassword = useCallback(
     async (newPassword: string) => {
@@ -220,8 +286,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // best effort
     }
-    await supabase.auth.signOut();
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // Even if the server cannot be reached, clear the local session below.
+    }
     queryClient.clear();
+    activeUserRef.current = null;
+    pendingProfileRef.current = null;
+    quickEnrollSettled.current = null;
+    explicitSignInRef.current = false;
+    setProfileLoading(false);
     setProfile(null);
     setSession(null);
   }, [queryClient]);
@@ -237,9 +312,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       booting,
       signingIn,
       profileError,
+      profileLoading,
       mustChangePassword,
       signInWithPassword,
       signInWithPasskey,
+      signInWithQuickLogin,
       changePassword,
       refreshProfile,
       refreshSettings,
@@ -252,9 +329,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       booting,
       signingIn,
       profileError,
+      profileLoading,
       mustChangePassword,
       signInWithPassword,
       signInWithPasskey,
+      signInWithQuickLogin,
       changePassword,
       refreshProfile,
       refreshSettings,

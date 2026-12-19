@@ -7,7 +7,8 @@ Students sign in with a register number, see their attendance against the 75% / 
 ## Features
 
 - **Register-number sign-in** — register numbers map to synthetic emails `<regno>@students.student-attendance.local`. First sign-in forces a password change; admins issue random temporary passwords on create/import/reset.
-- **Passkeys** — optional biometric / security-key login via WebAuthn (`@simplewebauthn/browser` + `@simplewebauthn/server` in the `passkeys` Edge Function).
+- **Passkeys** - optional biometric / security-key login via WebAuthn (`@simplewebauthn/browser` + `@simplewebauthn/server` in the `passkeys` Edge Function). Discoverable passkeys sign in with one tap; a register number is optional.
+- **Quick sign-in** - "Continue as ..." one-tap sign-in on a returning browser. A random device token (stored hashed server-side, 30-day expiry) is bound to the HMAC of the FingerprintJS visitor ID, so a copied token fails on another device. Toggle it in Settings; removing the recognised device or an admin password reset revokes it.
 - **Exact attendance maths** — integer-only formulas shared by the browser and Postgres:
   - `canSkip = max(0, floor(attended / T − total))`
   - `mustAttend = max(0, ceil((T × total − attended) / (1 − T)))`
@@ -33,17 +34,17 @@ src/                    React app
   context/              ThemeProvider, AuthContext
   hooks/queries.ts      TanStack Query hooks + query keys
   lib/                  attendance maths, dates, supabase client, API wrappers,
-                        push, passkeys, device signal, offline queue, exports, import parsing
+                        push, passkeys, quick login, device signal, offline queue, exports, import parsing
   pages/                Login, ChangePassword, Notifications, Settings, Reports
     student/            Home, Attendance, Timetable
     rep/                Mark, Section
     admin/              Admin (students, import, representatives, rules)
   sw.ts                 Service worker (precache + push + notification click)
 supabase/
-  migrations/           10 SQL migrations (schema, RLS, attendance logic, RPCs, grants, …)
+  migrations/           11 SQL migrations (schema, RLS, attendance logic, RPCs, grants, …)
   seed.sql              Demo data (see below)
   functions/            Edge Functions (admin-import-students, admin-manage-reps,
-                        admin-reset-password, device-signal, notify-dispatch, passkeys)
+                        admin-reset-password, device-signal, notify-dispatch, passkeys, quick-login)
   config.toml           Local Supabase CLI configuration
 scripts/
   test-db.mjs           Applies migrations + seed to PGlite and runs 81 database checks
@@ -108,6 +109,7 @@ Or run each file with `psql` / the SQL editor against the `postgres` role. The o
 8. `…000800_grants.sql` — execute grants; RPCs callable by `authenticated` only
 9. `…000900_passkey_helpers.sql` — service-role-only WebAuthn challenge helpers
 10. `…001000_dispatch_helpers.sql` — enqueue/claim helpers for the notification dispatcher
+11. `…19000100_quick_login.sql` — Fingerprint-bound quick sign-in device tokens and service-role helpers
 
 If `pg_cron` / `pg_net` are not enabled yet on your project:
 
@@ -150,7 +152,7 @@ Generate VAPID keys with `npx web-push generate-vapid-keys` (or any P-256 key ge
 
 ### 4. Deploy Edge Functions
 
-All six functions verify the caller's JWT (or the cron secret) internally, so platform JWT verification is disabled:
+All seven functions verify the caller's JWT (or the cron secret) internally, so platform JWT verification is disabled:
 
 ```bash
 supabase functions deploy --project-ref <project-ref> --use-api --no-verify-jwt
@@ -160,12 +162,13 @@ Functions:
 
 | Function | Purpose |
 | --- | --- |
-| `passkeys` | WebAuthn register/login options and verification; mints a Supabase session on success |
+| `passkeys` | WebAuthn register/login options and verification (discoverable or register-number scoped); mints a Supabase session on success |
+| `quick-login` | Enrols, verifies and revokes Fingerprint-bound device tokens for one-tap returning-device sign-in; mints a normal Supabase session |
 | `device-signal` | Hashes the client visitor ID with `DEVICE_HASH_SECRET` and stores a trusted-device signal |
 | `notify-dispatch` | Called by pg_cron with `x-cron-secret`; claims queued notifications and delivers Web Push, falling back to Resend email |
 | `admin-import-students` | Admin-only bulk create (≤ 200 rows), random temp passwords, returns credentials |
 | `admin-manage-reps` | Admin-only create / assign / remove CR & LR seats |
-| `admin-reset-password` | Admin-only temporary password reset; signs out existing sessions |
+| `admin-reset-password` | Admin-only temporary password reset; signs out existing sessions and revokes quick sign-in tokens |
 
 ### 5. Schedule notifications
 

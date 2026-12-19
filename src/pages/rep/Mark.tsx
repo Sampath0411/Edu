@@ -743,7 +743,7 @@ export default function MarkAttendancePage() {
             </div>
             {slotsForDay.length === 0 ? (
               <p className="mt-2 px-1 text-sm text-muted">
-                No timetable periods on {formatDate(date, 'weekday')}s. Use “Extra / substitute class” if a class was held.
+                No timetable periods on {formatDate(date, 'weekday')}. Use “Extra / substitute class” if a class was held.
               </p>
             ) : null}
 

@@ -256,6 +256,7 @@ function AppRoutes() {
   }
 
   if (!profile) {
+    if (!profileError) return <BootSplash label="Opening Student Attendance" />;
     return <ProfileProblem message={profileError} onRetry={refreshProfile} onSignOut={signOut} />;
   }
 

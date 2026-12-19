@@ -74,7 +74,7 @@ export function useMyHistory() {
       const { data, error } = await supabase
         .from('class_sessions')
         .select(
-          'id, date, period_no, start_time, end_time, room, status, subject_id, section_id, subjects!class_sessions_subject_id_fkey(name, code), attendance_records(id, status, updated_at)',
+          'id, date, period_no, start_time, end_time, room, status, subject_id, section_id, subjects!class_sessions_subject_id_section_id_fkey(name, code), attendance_records(id, status, updated_at)',
         )
         .order('date', { ascending: false })
         .order('period_no', { ascending: false })
@@ -113,7 +113,7 @@ export function useMyDisputes(enabled: boolean) {
       const { data, error } = await supabase
         .from('disputes')
         .select(
-          'id, record_id, student_id, message, status, resolved_at, created_at, attendance_records!disputes_record_id_fkey(id, class_sessions!attendance_records_session_id_fkey(id, date, period_no, subject_id, subjects!class_sessions_subject_id_fkey(name, code)))',
+          'id, record_id, student_id, message, status, resolved_at, created_at, attendance_records!disputes_record_id_fkey(id, class_sessions!attendance_records_session_id_fkey(id, date, period_no, subject_id, subjects!class_sessions_subject_id_section_id_fkey(name, code)))',
         )
         .order('created_at', { ascending: false })
         .limit(60);
@@ -362,7 +362,7 @@ export function useRepDisputes(enabled = true) {
       const { data, error } = await supabase
         .from('disputes')
         .select(
-          'id, record_id, student_id, message, status, created_at, resolved_at, attendance_records!disputes_record_id_fkey(id, status, class_sessions!attendance_records_session_id_fkey(id, date, period_no, status, section_id, subjects!class_sessions_subject_id_fkey(name, code)), profiles!attendance_records_student_id_fkey(full_name, reg_no))',
+          'id, record_id, student_id, message, status, created_at, resolved_at, attendance_records!disputes_record_id_fkey(id, status, class_sessions!attendance_records_session_id_fkey(id, date, period_no, status, section_id, subjects!class_sessions_subject_id_section_id_fkey(name, code)), profiles!attendance_records_student_id_fkey(full_name, reg_no))',
         )
         .order('created_at', { ascending: false })
         .limit(100);

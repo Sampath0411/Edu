@@ -40,6 +40,10 @@ Deno.serve(async (req) => {
     // Best-effort: invalidate existing sessions so the old device is signed out.
     await db.auth.admin.signOut(profileId, 'global').catch(() => undefined);
 
+    // Revoke fingerprint-bound quick sign-in tokens issued to this account.
+    const { error: quickError } = await db.rpc('quick_login_revoke', { p_profile: profileId, p_token_hash: null });
+    if (quickError) console.warn('admin-reset-password: could not revoke quick login', quickError.message);
+
     return json(req, {
       profile_id: profile.id,
       reg_no: profile.reg_no,

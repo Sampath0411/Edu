@@ -13,7 +13,7 @@ export function corsHeaders(req: Request): Record<string, string> {
   const match = origin && allowed.includes(origin) ? origin : null;
   const headers: Record<string, string> = {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, x-application-name, apikey, content-type, x-cron-secret',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };

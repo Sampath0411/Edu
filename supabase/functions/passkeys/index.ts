@@ -176,37 +176,48 @@ Deno.serve(async (req) => {
     // --------------------------------------------------------------------- login
     if (action === 'login-options') {
       const regNo = normalizeRegNo(body.reg_no);
-      if (!REG_NO_RE.test(regNo)) throw new HttpError(400, 'Enter a valid register number.');
+      const discoverable = regNo === '';
+      if (!discoverable && !REG_NO_RE.test(regNo)) throw new HttpError(400, 'Enter a valid register number.');
 
       const notAvailable = 'Passkey sign-in is not set up for this register number. Sign in with your password, then add a passkey in Settings → Security.';
 
-      const { data: profile } = await db
-        .from('profiles')
-        .select('id')
-        .eq('reg_no', regNo)
-        .maybeSingle();
-      if (!profile) throw new HttpError(404, notAvailable);
+      let profileId: string | null = null;
+      let allowCredentials: { id: string; transports: ReturnType<typeof normalizeTransports> }[] | undefined;
 
-      const { data: passkeys, error: keysError } = await db
-        .from('passkeys')
-        .select('credential_id, transports')
-        .eq('profile_id', profile.id)
-        .order('created_at', { ascending: true });
-      if (keysError) throw new HttpError(500, 'Could not load passkeys.');
-      if (!passkeys || passkeys.length === 0) throw new HttpError(404, notAvailable);
+      if (!discoverable) {
+        const { data: profile } = await db
+          .from('profiles')
+          .select('id')
+          .eq('reg_no', regNo)
+          .maybeSingle();
+        if (!profile) throw new HttpError(404, notAvailable);
 
-      const authOptions = await generateAuthenticationOptions({
-        rpID: rp,
-        allowCredentials: passkeys.map((p: { credential_id: string; transports: unknown }) => ({
+        const { data: passkeys, error: keysError } = await db
+          .from('passkeys')
+          .select('credential_id, transports')
+          .eq('profile_id', profile.id)
+          .order('created_at', { ascending: true });
+        if (keysError) throw new HttpError(500, 'Could not load passkeys.');
+        if (!passkeys || passkeys.length === 0) throw new HttpError(404, notAvailable);
+
+        profileId = profile.id;
+        allowCredentials = passkeys.map((p: { credential_id: string; transports: unknown }) => ({
           id: p.credential_id,
           transports: normalizeTransports(p.transports),
-        })),
+        }));
+      }
+
+      // With no register number the browser shows its discoverable passkeys
+      // for this site, so sign-in stays a single tap.
+      const authOptions = await generateAuthenticationOptions({
+        rpID: rp,
+        ...(allowCredentials ? { allowCredentials } : {}),
         userVerification: 'preferred',
         timeout: 120_000,
       });
 
       const { data: challengeId, error: challengeError } = await db.rpc('passkey_challenge_create', {
-        p_profile: profile.id,
+        p_profile: profileId,
         p_challenge: authOptions.challenge,
         p_kind: 'authentication',
         p_ttl_seconds: 300,
@@ -228,17 +239,17 @@ Deno.serve(async (req) => {
         p_kind: 'authentication',
       });
       if (consumeError) throw new HttpError(500, 'Could not verify passkey sign-in.');
-      const challenge = consumed as { ok: boolean; profile_id?: string; challenge?: string } | null;
-      if (!challenge?.ok || !challenge.profile_id || !challenge.challenge) {
+      const challenge = consumed as { ok: boolean; profile_id?: string | null; challenge?: string } | null;
+      if (!challenge?.ok || !challenge.challenge) {
         throw new HttpError(400, 'Passkey sign-in expired. Please try again.');
       }
 
-      const { data: passkey } = await db
+      let passkeyQuery = db
         .from('passkeys')
         .select('id, profile_id, credential_id, public_key, counter, transports')
-        .eq('credential_id', response.id)
-        .eq('profile_id', challenge.profile_id)
-        .maybeSingle();
+        .eq('credential_id', response.id);
+      if (challenge.profile_id) passkeyQuery = passkeyQuery.eq('profile_id', challenge.profile_id);
+      const { data: passkey } = await passkeyQuery.maybeSingle();
       if (!passkey) throw new HttpError(400, 'Passkey sign-in could not be verified.');
 
       let verification;

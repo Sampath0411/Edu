@@ -31,6 +31,7 @@ Student Attendance is a single-page PWA backed by Supabase. The browser reads th
                  │ Edge Functions (Deno)                                     │
                  │  notify-dispatch      → Web Push (web-push) → Resend email│
                  │  passkeys             → WebAuthn register / login         │
+                 │  quick-login          → Fingerprint-bound device tokens   │
                  │  device-signal        → HMAC hash of FingerprintJS ID     │
                  │  admin-import-students / admin-manage-reps /              │
                  │  admin-reset-password → service-role account management   │
@@ -59,7 +60,7 @@ Core tables (`supabase/migrations/20261218000100_schema.sql`):
 - `notifications`, `notification_preferences`, `notification_deliveries` (push / email queue and results)
 - `attendance_risk_state` (last band per student/enrollment period for crossing detection)
 - `settings` (single row: thresholds, `excused_counts_present`, timezone)
-- Private: `login_attempts`, `webauthn_challenges`, `integration_config`
+- Private: `login_attempts`, `webauthn_challenges`, `integration_config`, `quick_login_devices`
 
 Session-level triggers call `private.recompute_attendance_risk(student_id)` whenever held-session attendance changes. The recompute compares the previous band in `attendance_risk_state` with the new band:
 
@@ -98,18 +99,19 @@ Callable by `authenticated` (all `SECURITY DEFINER`, self-checking):
 | `admin_create_section`, `admin_move_student`, `admin_update_settings` | admin | Admin mutations |
 | `mark_notifications_read`, `update_notification_preferences`, `register_push_subscription`, `remove_push_subscription`, `complete_password_change` | any signed-in user | Self-service |
 
-Service-role only: `configure_dispatch`, `dispatch_enqueue_deliveries`, `dispatch_claim_deliveries`, `passkey_challenge_create`, `passkey_challenge_consume`. `configure_dispatch` validates the Edge URL and secret (≥ 16 chars), stores them in `private.integration_config` and creates/replaces the two pg_cron jobs.
+Service-role only: `configure_dispatch`, `dispatch_enqueue_deliveries`, `dispatch_claim_deliveries`, `passkey_challenge_create`, `passkey_challenge_consume`, `quick_login_create`, `quick_login_lookup`, `quick_login_revoke`. `configure_dispatch` validates the Edge URL and secret (≥ 16 chars), stores them in `private.integration_config` and creates/replaces the two pg_cron jobs.
 
 ## Edge Functions
 
 All functions are deployed with `verify_jwt = false` and authenticate the caller themselves (`requireCaller` / `requireAdmin` validate the `Authorization: Bearer <jwt>` against Supabase Auth and reject sessions with `must_change_password`). `notify-dispatch` instead requires `x-cron-secret` to equal `CRON_SECRET` (timing-safe comparison).
 
 - **`notify-dispatch`** — loads pending `notification_deliveries`, sends Web Push with `web-push` (payload `{title, body, url, tag}`, VAPID keys from env), deletes stale 404/410 subscriptions, and falls back to Resend email when push is unavailable/fails or the notification type is emailable (`attendance_warning`, `attendance_danger`, `dispute_approved`, `dispute_rejected`, `new_device`), using `contact_email` and idempotency key `notification-<id>`. Missing Resend config marks email as skipped rather than failing.
-- **`passkeys`** — actions `register-options`, `register-verify`, `login-options`, `login-verify`. Challenges live in `private.webauthn_challenges` with short TTL. Login verify mints a session via the admin API (`generateLink` magiclink → `verifyOtp` token hash) returned to the browser. RP ID comes from `PASSKEY_RP_ID`; allowed origins from `APP_ORIGINS`.
+- **`passkeys`** — actions `register-options`, `register-verify`, `login-options`, `login-verify`. Challenges live in `private.webauthn_challenges` with short TTL. `login-options` accepts an optional `reg_no`: with it, credentials are scoped to that profile; without it, the browser offers discoverable passkeys for the RP ID and login-verify resolves the profile from the credential id. Login verify mints a session via the admin API (`generateLink` magiclink → `verifyOtp` token hash) returned to the browser. RP ID comes from `PASSKEY_RP_ID`; allowed origins from `APP_ORIGINS`.
+- **`quick-login`** — actions `enroll` (signed in), `login` (public) and `revoke` (signed in). Enrolment issues a random 32-byte token and stores only its SHA-256 hash in `private.quick_login_devices`, bound to `HMAC-SHA256(visitorId, DEVICE_HASH_SECRET)` and a 30-day expiry. `login` requires both the token and a matching device hash (timing-safe compare), then mints a normal Supabase session the same way passkeys do; a token copied to a different fingerprint is rejected. The browser keeps the token in `localStorage`; the FingerprintJS visitor id is never stored. Removing the matching `trusted_devices` row or an admin password reset revokes tokens server-side.
 - **`device-signal`** — receives the FingerprintJS `visitorId` once per browser session, HMAC-SHA256 hashes it with `DEVICE_HASH_SECRET`, stores the 64-hex digest in `trusted_devices` and exposes only the first 12 hex characters (`device_ref`) in admin/rep UI. Never blocks; flags for review only.
 - **`admin-import-students`** — admin only, ≤ 200 rows (`reg_no`, `full_name`, optional `contact_email`), validates, creates auth users with random temporary passwords and `must_change_password = true`, inserts profiles + enrollments, returns created/failed rows so the admin can copy or download credentials.
 - **`admin-manage-reps`** — `create` (new rep account with temp password), `assign` (promote an existing student in the section; unique seat per section/type), `remove` (demote to student).
-- **`admin-reset-password`** — issues a new random temporary password, sets `must_change_password = true` and revokes the target's existing sessions.
+- **`admin-reset-password`** — issues a new random temporary password, sets `must_change_password = true`, revokes the target's existing sessions and revokes their quick-login tokens.
 
 Shared helpers live in `supabase/functions/_shared/` (`http.ts` CORS/origins, `auth.ts` caller checks, `util.ts` validation + password generation, `email.ts` Resend).
 
@@ -125,7 +127,7 @@ Shared helpers live in `supabase/functions/_shared/` (`http.ts` CORS/origins, `a
 ## Frontend structure
 
 - **Providers** (`src/main.tsx`): `QueryClientProvider` (staleTime 30 s, retry 1, no focus refetch) → `ThemeProvider` (light/dark/system, persisted) → `ToastProvider` → `AuthProvider` → `BrowserRouter` → `App`.
-- **Auth** (`src/context/AuthContext.tsx`): loads session, profile and settings; exposes `signInWithPassword`, `signInWithPasskey`, `changePassword`, `refreshProfile`, `refreshSettings`, `signOut`, `mustChangePassword`. Register numbers are normalised and mapped to synthetic login emails. Profile loading failures show a retry/sign-out panel rather than a blank screen.
+- **Auth** (`src/context/AuthContext.tsx`): loads session, profile and settings; exposes `signInWithPassword`, `signInWithPasskey`, `signInWithQuickLogin`, `changePassword`, `refreshProfile`, `refreshSettings`, `signOut`, `mustChangePassword`. Register numbers are normalised and mapped to synthetic login emails. Profile loading failures show a retry/sign-out panel rather than a blank screen. After an explicit password or passkey sign-in (including the forced first-login password change) the context enrols a fresh quick-login token for the browser; plain reloads keep the existing token.
 - **Routing** (`src/App.tsx`): lazy-loaded pages behind `Suspense`; guards on session → profile → `must_change_password`; role-scoped routes inside `AppShell`:
   - student: `/` (home), `/attendance`, `/calendar` → redirect, `/timetable`, `/notifications`, `/settings`
   - CR/LR: `/mark`, `/section`, `/reports`, `/notifications`, `/settings`
