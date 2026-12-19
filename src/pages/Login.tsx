@@ -344,7 +344,7 @@ export default function LoginPage() {
                     Continue with passkey
                   </Button>
                   <p className="text-center text-sm text-muted">
-                    Passkeys are set up after signing in with your password, under Settings → Security.
+                    After signing in, set up fingerprint login in one tap on your home screen.
                   </p>
                 </div>
               )}

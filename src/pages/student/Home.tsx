@@ -1,10 +1,14 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BellRing, BookOpen, CalendarDays, CheckCircle2, Clock, Coffee, MapPin, TrendingUp } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, BellRing, BookOpen, CalendarDays, CheckCircle2, Clock, Coffee, Fingerprint, MapPin, TrendingUp } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { PageHeading } from '../../components/layout';
-import { Badge, Card, EmptyState, ErrorState, RiskPill, SectionTitle, Skeleton, SkeletonCard, cx, riskSoftClass, riskTextClass } from '../../components/ui';
-import { useHolidays, useMyAttendance, useNotifications, useSectionSessions, useSectionSubjects, useTimetable } from '../../hooks/queries';
+import { useToast } from '../../components/overlays';
+import { Badge, Button, Card, EmptyState, ErrorState, Notice, RiskPill, SectionTitle, Skeleton, SkeletonCard, cx, riskSoftClass, riskTextClass } from '../../components/ui';
+import { useHolidays, useMyAttendance, useNotifications, usePasskeys, useSectionSessions, useSectionSubjects, useTimetable } from '../../hooks/queries';
+import { errorMessage } from '../../lib/api';
+import { passkeysSupported, registerPasskey } from '../../lib/passkeys';
 import {
   attendancePercentRounded,
   formatPercent,
@@ -43,6 +47,27 @@ export default function StudentHomePage() {
   const holidaysQuery = useHolidays();
   const todaySessionsQuery = useSectionSessions(sectionId, today, today);
   const notificationsQuery = useNotifications();
+  const passkeysQuery = usePasskeys();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const [fingerprintBusy, setFingerprintBusy] = useState(false);
+  const [fingerprintError, setFingerprintError] = useState<string | null>(null);
+  const showFingerprintSetup =
+    passkeysSupported() && passkeysQuery.isSuccess && (passkeysQuery.data ?? []).length === 0;
+
+  async function handleSetUpFingerprint() {
+    setFingerprintError(null);
+    setFingerprintBusy(true);
+    try {
+      await registerPasskey('This device');
+      await queryClient.invalidateQueries({ queryKey: ['passkeys'] });
+      toast('Fingerprint login is on. Next time choose Passkey on the sign-in screen.', 'success');
+    } catch (err) {
+      setFingerprintError(errorMessage(err, 'Could not set up fingerprint login. Please try again.'));
+    } finally {
+      setFingerprintBusy(false);
+    }
+  }
 
   const thresholds = { danger: attendanceQuery.data?.threshold ?? settings.attendance_threshold, warning: attendanceQuery.data?.warning_threshold ?? settings.warning_threshold };
 
@@ -133,6 +158,49 @@ export default function StudentHomePage() {
           </span>
           <ArrowRight aria-hidden className="mt-1 size-4 shrink-0 text-muted" />
         </Link>
+      ) : null}
+
+      {/* Fingerprint onboarding */}
+      {showFingerprintSetup ? (
+        <section aria-label="Fingerprint login">
+          <Card className="overflow-hidden">
+            <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:gap-5 sm:p-6">
+              <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent">
+                <Fingerprint aria-hidden className="size-6" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-xl leading-tight font-semibold tracking-tight text-ink">
+                    Sign in with your fingerprint
+                  </h2>
+                  <Badge tone="accent">Optional</Badge>
+                </div>
+                <p className="mt-1 text-sm leading-relaxed text-muted">
+                  Save this device once. Next time, open the sign-in screen, choose Passkey, and confirm with your
+                  fingerprint, face, or screen lock - no password needed.
+                </p>
+              </div>
+              <Button
+                type="button"
+                icon={Fingerprint}
+                loading={fingerprintBusy}
+                onClick={() => void handleSetUpFingerprint()}
+                className="shrink-0 self-start sm:self-center"
+              >
+                Set up fingerprint login
+              </Button>
+            </div>
+            {fingerprintError ? (
+              <div className="px-5 pb-5 sm:px-6 sm:pb-6">
+                <Notice tone="danger">{fingerprintError}</Notice>
+              </div>
+            ) : (
+              <p className="border-t border-line bg-bg-tint/50 px-5 py-2.5 text-xs text-muted sm:px-6">
+                You can remove this passkey any time in Settings.
+              </p>
+            )}
+          </Card>
+        </section>
       ) : null}
 
       {/* Hero: overall attendance */}
