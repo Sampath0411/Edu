@@ -1,0 +1,756 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  BellRing,
+  Check,
+  Fingerprint,
+  KeyRound,
+  Laptop,
+  LogOut,
+  Mail,
+  MonitorSmartphone,
+  Moon,
+  Palette,
+  Plus,
+  ShieldCheck,
+  Smartphone,
+  Sun,
+  Trash2,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useTheme, type ThemePreference } from '../context/ThemeProvider';
+import { PageHeading, roleLabel } from '../components/layout';
+import {
+  Badge,
+  Button,
+  Card,
+  Field,
+  Input,
+  Notice,
+  PasswordInput,
+  SegmentedControl,
+  SectionTitle,
+  Skeleton,
+  Switch,
+  cx,
+} from '../components/ui';
+import { ConfirmDialog, Modal, useToast } from '../components/overlays';
+import { queryKeys, useNotificationPreferences, useSection } from '../hooks/queries';
+import { errorMessage, updateNotificationPreferences } from '../lib/api';
+import {
+  currentPushSubscription,
+  disablePush,
+  enablePush,
+  pushPermission,
+  pushSupport,
+  type PushSupport,
+} from '../lib/push';
+import { passkeysSupported, registerPasskey } from '../lib/passkeys';
+import { supabase } from '../lib/supabase';
+import { formatTimestamp, timeAgo } from '../lib/dates';
+import { checkPassword, passwordStrength, validateNewPassword } from '../lib/validation';
+import type { Passkey, TrustedDevice } from '../types';
+
+type PushState = 'loading' | 'on' | 'off' | PushSupport;
+
+const pushCopy: Record<PushSupport, { title: string; detail: string }> = {
+  supported: {
+    title: 'Push notifications',
+    detail: 'Get alerts on this device even when the app is closed.',
+  },
+  'needs-install': {
+    title: 'Push notifications',
+    detail: 'On iPhone and iPad, add Student Attendance to your Home Screen first, then turn on notifications here.',
+  },
+  unsupported: {
+    title: 'Push notifications',
+    detail: 'This browser does not support Web Push. Email fallback can still reach you.',
+  },
+  'not-configured': {
+    title: 'Push notifications',
+    detail: 'Push is not configured for this website yet. Email fallback can still reach you.',
+  },
+};
+
+function passwordProblem(password: string): string | null {
+  const invalid = validateNewPassword(password);
+  if (invalid) return invalid;
+  if (password.toLowerCase().includes('attendance@2026') || password.toLowerCase() === 'password') {
+    return 'Choose a password that is not easy to guess.';
+  }
+  return null;
+}
+
+export default function SettingsPage() {
+  const { profile, settings, changePassword, signOut } = useAuth();
+  const { preference, setPreference } = useTheme();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const sectionQuery = useSection(profile?.section_id ?? null);
+
+  // --- Push notifications ---------------------------------------------------
+  const [pushState, setPushState] = useState<PushState>('loading');
+  const [pushBusy, setPushBusy] = useState(false);
+  const support = useMemo(() => pushSupport(), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (support !== 'supported') {
+        if (!cancelled) setPushState(support);
+        return;
+      }
+      const sub = await currentPushSubscription();
+      const permission = pushPermission();
+      if (cancelled) return;
+      setPushState(sub && permission === 'granted' ? 'on' : 'off');
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [support]);
+
+  async function togglePush(next: boolean) {
+    setPushBusy(true);
+    try {
+      if (next) {
+        await enablePush();
+        setPushState('on');
+        toast('Push notifications are on for this device.', 'success');
+      } else {
+        await disablePush();
+        setPushState('off');
+        toast('Push notifications are off for this device.', 'success');
+      }
+    } catch (error) {
+      toast(errorMessage(error, 'Could not change push notifications.'), 'error');
+      // Re-read the actual browser state so the switch never lies.
+      try {
+        const sub = await currentPushSubscription();
+        setPushState(sub && pushPermission() === 'granted' ? 'on' : 'off');
+      } catch {
+        // keep previous state
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  // --- Notification preferences --------------------------------------------
+  const prefsQuery = useNotificationPreferences();
+  const prefs = prefsQuery.data ?? { profile_id: profile?.id ?? '', daily_reminder: false, email_fallback: true };
+  const prefsMutation = useMutation({
+    mutationFn: (next: { dailyReminder: boolean; emailFallback: boolean }) =>
+      updateNotificationPreferences(next.dailyReminder, next.emailFallback),
+    onSuccess: (data) => {
+      queryClient.setQueryData(queryKeys.preferences, (prev: typeof prefs | undefined) => ({
+        profile_id: prev?.profile_id ?? profile?.id ?? '',
+        daily_reminder: data?.daily_reminder ?? false,
+        email_fallback: data?.email_fallback ?? true,
+      }));
+    },
+    onError: (error) => {
+      toast(errorMessage(error, 'Could not save your notification settings.'), 'error');
+      void queryClient.invalidateQueries({ queryKey: queryKeys.preferences });
+    },
+  });
+
+  function savePrefs(dailyReminder: boolean, emailFallback: boolean) {
+    prefsMutation.mutate({ dailyReminder, emailFallback });
+  }
+
+  // --- Passkeys -------------------------------------------------------------
+  const passkeysQuery = useQuery({
+    queryKey: ['passkeys'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('passkeys').select('*').order('created_at', { ascending: false });
+      if (error) throw new Error(error.message);
+      return (data ?? []) as Passkey[];
+    },
+  });
+  const [passkeyModalOpen, setPasskeyModalOpen] = useState(false);
+  const [passkeyLabel, setPasskeyLabel] = useState('');
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyToDelete, setPasskeyToDelete] = useState<Passkey | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  async function handleAddPasskey() {
+    setPasskeyError(null);
+    setPasskeyBusy(true);
+    try {
+      await registerPasskey(passkeyLabel.trim() || 'This device');
+      setPasskeyModalOpen(false);
+      setPasskeyLabel('');
+      toast('Passkey added. You can now sign in with it on this device.', 'success');
+      await queryClient.invalidateQueries({ queryKey: ['passkeys'] });
+    } catch (error) {
+      setPasskeyError(errorMessage(error, 'Could not create the passkey.'));
+    } finally {
+      setPasskeyBusy(false);
+    }
+  }
+
+  async function handleDeletePasskey() {
+    if (!passkeyToDelete) return;
+    setDeleteBusy(true);
+    try {
+      const { error } = await supabase.from('passkeys').delete().eq('id', passkeyToDelete.id);
+      if (error) throw new Error(error.message);
+      toast('Passkey removed.', 'success');
+      setPasskeyToDelete(null);
+      await queryClient.invalidateQueries({ queryKey: ['passkeys'] });
+    } catch (error) {
+      toast(errorMessage(error, 'Could not remove the passkey.'), 'error');
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  // --- Trusted devices ------------------------------------------------------
+  const devicesQuery = useQuery({
+    queryKey: ['trusted-devices'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('trusted_devices')
+        .select('*')
+        .order('last_seen', { ascending: false });
+      if (error) throw new Error(error.message);
+      return (data ?? []) as TrustedDevice[];
+    },
+  });
+  const [deviceToRemove, setDeviceToRemove] = useState<TrustedDevice | null>(null);
+  const [deviceBusy, setDeviceBusy] = useState(false);
+
+  async function handleRemoveDevice() {
+    if (!deviceToRemove) return;
+    setDeviceBusy(true);
+    try {
+      const { error } = await supabase.from('trusted_devices').delete().eq('id', deviceToRemove.id);
+      if (error) throw new Error(error.message);
+      toast('Device removed from your list.', 'success');
+      setDeviceToRemove(null);
+      await queryClient.invalidateQueries({ queryKey: ['trusted-devices'] });
+    } catch (error) {
+      toast(errorMessage(error, 'Could not remove the device.'), 'error');
+    } finally {
+      setDeviceBusy(false);
+    }
+  }
+
+  // --- Password change ------------------------------------------------------
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const checks = useMemo(() => checkPassword(newPassword), [newPassword]);
+  const strength = useMemo(() => passwordStrength(newPassword), [newPassword]);
+  const strengthColors = ['bg-danger', 'bg-danger', 'bg-warning', 'bg-accent', 'bg-safe'];
+
+  async function handlePasswordChange(event: FormEvent) {
+    event.preventDefault();
+    setPasswordError(null);
+    const invalid = passwordProblem(newPassword);
+    if (invalid) {
+      setPasswordError(invalid);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('The two passwords do not match.');
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      await changePassword(newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+      toast('Password updated.', 'success');
+    } catch (error) {
+      setPasswordError(errorMessage(error, 'Could not change your password.'));
+    } finally {
+      setPasswordBusy(false);
+    }
+  }
+
+  const [signingOut, setSigningOut] = useState(false);
+
+  if (!profile) return null;
+
+  const deviceRef = (device: TrustedDevice) => device.visitor_hash.slice(0, 12);
+  const pushIsOn = pushState === 'on';
+  const passkeysAvailable = passkeysSupported();
+
+  return (
+    <div className="space-y-8">
+      <PageHeading
+        eyebrow="Your account"
+        title="Settings"
+        subtitle="Notifications, security and appearance for your account on this device."
+      />
+
+      {/* Profile */}
+      <Card className="p-5 sm:p-6">
+        <div className="flex flex-wrap items-center gap-4">
+          <span
+            aria-hidden
+            className="inline-flex size-14 shrink-0 items-center justify-center rounded-2xl bg-accent-soft font-display text-lg font-bold text-accent"
+          >
+            {profile.full_name
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((p) => p[0]?.toUpperCase() ?? '')
+              .join('') || '?'}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="font-display text-xl font-bold text-ink">{profile.full_name}</p>
+            <p className="mt-0.5 text-sm text-muted">
+              {profile.reg_no} · {roleLabel(profile.role)}
+              {profile.role !== 'admin' && sectionQuery.data ? ` · ${sectionQuery.data.name}` : ''}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {profile.role !== 'student' && profile.role !== 'admin' ? <Badge tone="accent">Representative</Badge> : null}
+            <Badge tone="outline">{settings.timezone}</Badge>
+          </div>
+        </div>
+      </Card>
+
+      {/* Appearance */}
+      <section aria-labelledby="appearance-heading">
+        <SectionTitle title="Appearance" subtitle="Light, dark, or follow your device." />
+        <Card className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6" >
+          <div className="flex items-center gap-3" id="appearance-heading">
+            <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-2 text-ink-2">
+              <Palette aria-hidden className="size-5" />
+            </span>
+            <div>
+              <p className="font-semibold text-ink">Theme</p>
+              <p className="text-sm text-muted">Warm paper by day, calm ink by night.</p>
+            </div>
+          </div>
+          <SegmentedControl<ThemePreference>
+            label="Theme"
+            value={preference}
+            onChange={setPreference}
+            options={[
+              { value: 'light', label: 'Light', icon: Sun },
+              { value: 'dark', label: 'Dark', icon: Moon },
+              { value: 'system', label: 'System', icon: Laptop },
+            ]}
+          />
+        </Card>
+      </section>
+
+      {/* Notifications */}
+      <section aria-labelledby="notifications-heading">
+        <SectionTitle
+          title="Notifications"
+          subtitle="Alerts are always saved in the app. Choose how else we reach you."
+        />
+        <div className="space-y-4">
+          <Card className="px-5 py-2 sm:px-6">
+            <div id="notifications-heading" className="flex items-start justify-between gap-4 py-3">
+              <div className="flex min-w-0 items-start gap-3">
+                <span
+                  className={cx(
+                    'mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-xl',
+                    pushIsOn ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-muted',
+                  )}
+                >
+                  <BellRing aria-hidden className="size-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-semibold text-ink">{pushCopy[support].title}</p>
+                  <p className="mt-0.5 text-sm text-muted">{pushCopy[support].detail}</p>
+                  {pushState === 'loading' ? (
+                    <Skeleton className="mt-2 h-4 w-36" />
+                  ) : support === 'supported' ? (
+                    <p className="mt-1.5 text-xs font-semibold text-muted">
+                      {pushState === 'on'
+                        ? 'On for this device'
+                        : pushPermission() === 'denied'
+                          ? 'Blocked in your browser settings'
+                          : pushState === 'off'
+                            ? 'Off for this device'
+                            : ''}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              {support === 'supported' ? (
+                <Button
+                  variant={pushIsOn ? 'secondary' : 'primary'}
+                  size="sm"
+                  className="shrink-0"
+                  loading={pushBusy}
+                  disabled={pushState === 'loading'}
+                  onClick={() => void togglePush(!pushIsOn)}
+                >
+                  {pushIsOn ? 'Turn off' : 'Turn on'}
+                </Button>
+              ) : (
+                <Badge tone="neutral">Unavailable</Badge>
+              )}
+            </div>
+            {support === 'supported' && pushPermission() === 'denied' && pushState !== 'on' ? (
+              <p className="pb-3 text-sm text-warning">
+                Notifications are blocked for this site. Allow them in your browser’s site settings, then try again.
+              </p>
+            ) : null}
+          </Card>
+
+          <Card className="divide-y divide-line px-5 sm:px-6">
+            {prefsQuery.isLoading ? (
+              <div className="space-y-3 py-4">
+                <Skeleton className="h-5 w-48" />
+                <Skeleton className="h-4 w-72" />
+              </div>
+            ) : (
+              <>
+                <Switch
+                  label="Daily reminder"
+                  description={`A gentle nudge at ${settings.daily_reminder_time} (${settings.timezone}) if you have a low-attendance subject. Delivered in the app and by push.`}
+                  checked={prefs.daily_reminder}
+                  disabled={prefsMutation.isPending}
+                  onChange={(next) => savePrefs(next, prefs.email_fallback)}
+                />
+                <Switch
+                  label="Email fallback"
+                  description={
+                    profile.contact_email ? (
+                      <>
+                        If push cannot be delivered, send important alerts to{' '}
+                        <span className="font-semibold text-ink-2">{profile.contact_email}</span>. Your admin can change
+                        this address.
+                      </>
+                    ) : (
+                      'No email address is on file yet. Ask your admin to add one so email fallback can reach you.'
+                    )
+                  }
+                  checked={prefs.email_fallback}
+                  disabled={prefsMutation.isPending}
+                  onChange={(next) => savePrefs(prefs.daily_reminder, next)}
+                />
+              </>
+            )}
+          </Card>
+          <p className="flex items-start gap-2 px-1 text-sm text-muted">
+            <Mail aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
+            Warning and at-risk alerts, dispute decisions and new-device notices are the only emails we send — and only
+            when push is unavailable.
+          </p>
+        </div>
+      </section>
+
+      {/* Passkeys */}
+      <section aria-label="Passkeys">
+        <SectionTitle
+          title="Passkeys"
+          subtitle="Sign in with your fingerprint, face, or screen lock instead of a password."
+          action={
+            passkeysAvailable ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={Plus}
+                onClick={() => {
+                  setPasskeyError(null);
+                  setPasskeyLabel('This device');
+                  setPasskeyModalOpen(true);
+                }}
+              >
+                Add passkey
+              </Button>
+            ) : undefined
+          }
+        />
+        <Card>
+          {!passkeysAvailable ? (
+            <p className="px-5 py-4 text-sm text-muted">
+              This browser or device does not support passkeys. You can still sign in with your register number and
+              password.
+            </p>
+          ) : passkeysQuery.isLoading ? (
+            <div className="space-y-2 p-5">
+              <Skeleton className="h-5 w-44" />
+              <Skeleton className="h-4 w-64" />
+            </div>
+          ) : passkeysQuery.isError ? (
+            <p className="px-5 py-4 text-sm text-danger" role="alert">
+              Your passkeys could not be loaded. Reload the page to try again.
+            </p>
+          ) : (passkeysQuery.data ?? []).length === 0 ? (
+            <div className="flex flex-col items-start gap-3 px-5 py-5 sm:flex-row sm:items-center">
+              <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent">
+                <Fingerprint aria-hidden className="size-5.5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-ink">No passkeys yet</p>
+                <p className="mt-0.5 text-sm text-muted">
+                  Add this device to sign in faster next time. You will need your password sign-in again if you remove it.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <ul className="divide-y divide-line">
+              {(passkeysQuery.data ?? []).map((passkey) => (
+                <li key={passkey.id} className="flex items-center gap-3.5 px-4 py-3.5 sm:px-5">
+                  <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-ink-2">
+                    <KeyRound aria-hidden className="size-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-ink">{passkey.device_label || 'Passkey'}</p>
+                    <p className="mt-0.5 text-xs text-muted">
+                      Added {formatTimestamp(passkey.created_at, settings.timezone)}
+                      {passkey.last_used_at ? ` · last used ${timeAgo(passkey.last_used_at)}` : ' · not used yet'}
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={Trash2}
+                    onClick={() => setPasskeyToDelete(passkey)}
+                    aria-label={`Remove passkey ${passkey.device_label || ''}`}
+                  >
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </section>
+
+      {/* Trusted devices */}
+      <section aria-label="Recognised devices">
+        <SectionTitle
+          title="Recognised devices"
+          subtitle="Browsers you have signed in from. We store only a one-way hash — never a raw device fingerprint."
+        />
+        <Card>
+          {devicesQuery.isLoading ? (
+            <div className="space-y-2 p-5">
+              <Skeleton className="h-5 w-44" />
+              <Skeleton className="h-4 w-64" />
+            </div>
+          ) : devicesQuery.isError ? (
+            <p className="px-5 py-4 text-sm text-danger" role="alert">
+              Your recognised devices could not be loaded.
+            </p>
+          ) : (devicesQuery.data ?? []).length === 0 ? (
+            <p className="px-5 py-4 text-sm text-muted">
+              No device records yet. They appear the next time you sign in.
+            </p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {(devicesQuery.data ?? []).map((device) => (
+                <li key={device.id} className="flex items-center gap-3.5 px-4 py-3.5 sm:px-5">
+                  <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-ink-2">
+                    <MonitorSmartphone aria-hidden className="size-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
+                      Device <span className="font-mono text-sm font-semibold tracking-wide text-ink-2">{deviceRef(device)}</span>
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-muted" title={device.user_agent ?? undefined}>
+                      {device.user_agent ? device.user_agent.slice(0, 70) : 'Unknown browser'} · last seen {timeAgo(device.last_seen)}
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={Trash2}
+                    onClick={() => setDeviceToRemove(device)}
+                    aria-label={`Remove device ${deviceRef(device)}`}
+                  >
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="border-t border-line px-5 py-3 text-xs text-muted">
+            If you see a device you don’t recognise, remove it here, change your password below, and tell your admin.
+            Recognised devices are only used to flag unusual sign-ins for review — they never block you.
+          </p>
+        </Card>
+      </section>
+
+      {/* Password */}
+      <section aria-labelledby="password-heading">
+        <SectionTitle title="Password" subtitle="Use at least 12 characters with upper and lower case letters, a number and a symbol." />
+        <Card className="p-5 sm:p-6">
+          <form onSubmit={handlePasswordChange} noValidate className="mx-auto max-w-md space-y-4">
+            <div id="password-heading" className="flex items-center gap-3">
+              <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-2 text-ink-2">
+                <ShieldCheck aria-hidden className="size-5" />
+              </span>
+              <p className="font-semibold text-ink">Change password</p>
+            </div>
+            {passwordError ? (
+              <Notice tone="danger" role="alert">
+                {passwordError}
+              </Notice>
+            ) : null}
+            <Field label="New password" htmlFor="settings-new-password">
+              <PasswordInput
+                id="settings-new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+                maxLength={128}
+              />
+            </Field>
+            {newPassword ? (
+              <div aria-live="polite">
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <span className="text-xs font-semibold text-muted">Password strength</span>
+                  <span className={cx('text-xs font-bold', strength.score >= 3 ? 'text-safe' : 'text-warning')}>
+                    {strength.label}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5" aria-hidden>
+                  {[0, 1, 2, 3].map((i) => (
+                    <span
+                      key={i}
+                      className={cx('h-1.5 rounded-full', i < strength.score ? strengthColors[strength.score] : 'bg-surface-2')}
+                    />
+                  ))}
+                </div>
+                <p className="mt-2 flex items-center gap-1.5 text-xs text-muted">
+                  {checks.minLength && checks.lower && checks.upper && checks.digit && checks.symbol ? (
+                    <>
+                      <Check aria-hidden className="size-3.5 text-safe" /> Meets every requirement
+                    </>
+                  ) : (
+                    'Still needs: 12+ characters, upper and lower case, a number and a symbol.'
+                  )}
+                </p>
+              </div>
+            ) : null}
+            <Field label="Confirm new password" htmlFor="settings-confirm-password">
+              <PasswordInput
+                id="settings-confirm-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+                maxLength={128}
+                aria-invalid={confirmPassword.length > 0 && confirmPassword !== newPassword ? true : undefined}
+              />
+            </Field>
+            {confirmPassword.length > 0 && confirmPassword !== newPassword ? (
+              <p className="error-text -mt-2">The two passwords do not match.</p>
+            ) : null}
+            <Button
+              type="submit"
+              loading={passwordBusy}
+              disabled={!newPassword || !confirmPassword || newPassword !== confirmPassword}
+              icon={KeyRound}
+            >
+              Update password
+            </Button>
+          </form>
+        </Card>
+      </section>
+
+      {/* Sign out */}
+      <section aria-labelledby="session-heading">
+        <SectionTitle title="Session" subtitle="Signed in on this device." />
+        <Card className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+          <div id="session-heading" className="flex items-center gap-3">
+            <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-2 text-ink-2">
+              <Smartphone aria-hidden className="size-5" />
+            </span>
+            <div>
+              <p className="font-semibold text-ink">{profile.reg_no}</p>
+              <p className="text-sm text-muted">Signing out also turns off push notifications for this browser.</p>
+            </div>
+          </div>
+          <Button
+            variant="secondary"
+            icon={LogOut}
+            loading={signingOut}
+            onClick={async () => {
+              setSigningOut(true);
+              try {
+                await signOut();
+              } finally {
+                setSigningOut(false);
+              }
+            }}
+          >
+            Sign out
+          </Button>
+        </Card>
+      </section>
+
+      {/* Add passkey modal */}
+      <Modal
+        open={passkeyModalOpen}
+        onClose={() => {
+          if (!passkeyBusy) setPasskeyModalOpen(false);
+        }}
+        title="Add a passkey"
+        description="Your device will ask for your fingerprint, face, or screen lock. Nothing leaves your device."
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setPasskeyModalOpen(false)} disabled={passkeyBusy}>
+              Cancel
+            </Button>
+            <Button icon={Fingerprint} loading={passkeyBusy} onClick={() => void handleAddPasskey()}>
+              Create passkey
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {passkeyError ? (
+            <Notice tone="danger" role="alert">
+              {passkeyError}
+            </Notice>
+          ) : null}
+          <Field label="Name this passkey" htmlFor="passkey-label" hint="For example “My phone” or “Library laptop”.">
+            <Input
+              id="passkey-label"
+              value={passkeyLabel}
+              onChange={(e) => setPasskeyLabel(e.target.value)}
+              maxLength={60}
+              placeholder="This device"
+              autoComplete="off"
+            />
+          </Field>
+          <p className="text-sm text-muted">
+            Passkeys work on this website’s address only. If you sign in from a different domain, add a new passkey there.
+          </p>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(passkeyToDelete)}
+        onClose={() => {
+          if (!deleteBusy) setPasskeyToDelete(null);
+        }}
+        onConfirm={() => void handleDeletePasskey()}
+        title="Remove this passkey?"
+        description={passkeyToDelete ? `You will no longer be able to use “${passkeyToDelete.device_label || 'Passkey'}” to sign in.` : undefined}
+        confirmLabel="Remove passkey"
+        tone="danger"
+        loading={deleteBusy}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deviceToRemove)}
+        onClose={() => {
+          if (!deviceBusy) setDeviceToRemove(null);
+        }}
+        onConfirm={() => void handleRemoveDevice()}
+        title="Remove this device?"
+        description="It will be treated as a new device if you sign in from it again. This does not sign the device out."
+        confirmLabel="Remove device"
+        tone="danger"
+        loading={deviceBusy}
+      />
+    </div>
+  );
+}

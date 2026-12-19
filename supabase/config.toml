@@ -1,0 +1,95 @@
+# Supabase CLI configuration for Student Attendance.
+# Docs: https://supabase.com/docs/guides/local-development/cli/config
+
+project_id = "student-attendance"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 17
+
+[db.pooler]
+enabled = false
+port = 54329
+pool_mode = "transaction"
+default_pool_size = 10
+max_client_conn = 100
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[realtime]
+enabled = false
+
+[studio]
+enabled = true
+port = 54323
+api_url = "http://127.0.0.1"
+
+[inbucket]
+enabled = true
+port = 54324
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173", "https://student-attendance.pages.dev"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+enable_signup = false
+enable_anonymous_sign_ins = false
+minimum_password_length = 12
+password_requirements = "lower_upper_letters_digits_symbols"
+
+[auth.email]
+enable_signup = false
+double_confirm_changes = true
+enable_confirmations = false
+secure_password_change = true
+
+[auth.sessions]
+timebox = "168h"
+inactivity_timeout = "72h"
+single_per_user = false
+
+# 5 failed password attempts → 10 minute lockout, enforced in Postgres.
+[auth.hook.password_verification_attempt]
+enabled = true
+uri = "pg-functions://postgres/public/hook_password_verification_attempt"
+
+# Edge Functions verify Supabase JWTs themselves (or require the cron secret),
+# so the platform-level JWT check is disabled for all of them.
+[functions.notify-dispatch]
+verify_jwt = false
+
+[functions.admin-import-students]
+verify_jwt = false
+
+[functions.admin-reset-password]
+verify_jwt = false
+
+[functions.admin-manage-reps]
+verify_jwt = false
+
+[functions.passkeys]
+verify_jwt = false
+
+[functions.device-signal]
+verify_jwt = false
+
+[analytics]
+enabled = false
+
+[edge_runtime]
+enabled = true
+policy = "per_worker"
+deno_version = 2
