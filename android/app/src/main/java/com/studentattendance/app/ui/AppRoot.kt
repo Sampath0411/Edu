@@ -1,0 +1,407 @@
+package com.studentattendance.app.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.studentattendance.app.data.FlushResult
+import com.studentattendance.app.notifications.BackgroundScheduler
+import com.studentattendance.app.ui.components.AppButton
+import com.studentattendance.app.ui.components.AppIconButton
+import com.studentattendance.app.ui.components.BootLoading
+import com.studentattendance.app.ui.components.Logo
+import com.studentattendance.app.ui.components.homeRouteFor
+import com.studentattendance.app.ui.components.Notice
+import com.studentattendance.app.ui.components.isCurrentlyOnline
+import com.studentattendance.app.ui.components.rememberOnline
+import com.studentattendance.app.ui.screens.AdminScreen
+import com.studentattendance.app.ui.screens.ChangePasswordScreen
+import com.studentattendance.app.ui.screens.LoginScreen
+import com.studentattendance.app.ui.screens.MarkScreen
+import com.studentattendance.app.ui.screens.NotificationsScreen
+import com.studentattendance.app.ui.screens.ReportsScreen
+import com.studentattendance.app.ui.screens.SectionScreen
+import com.studentattendance.app.ui.screens.SettingsScreen
+import com.studentattendance.app.ui.screens.StudentAttendanceScreen
+import com.studentattendance.app.ui.screens.StudentHomeScreen
+import com.studentattendance.app.ui.screens.StudentTimetableScreen
+import com.studentattendance.app.ui.theme.AppTheme
+import com.studentattendance.app.ui.theme.BodyFont
+import com.studentattendance.app.ui.theme.DisplayFont
+import com.studentattendance.app.util.formatSessionRemaining
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+data class NavItem(val route: String, val label: String, val shortLabel: String, val icon: ImageVector)
+
+fun navFor(role: String?): List<NavItem> {
+    if (role == "student") {
+        return listOf(
+            NavItem("home", "Home", "Home", Icons.Outlined.Home),
+            NavItem("attendance", "Attendance", "Attend.", Icons.Outlined.CalendarMonth),
+            NavItem("timetable", "Timetable", "Timetable", Icons.Outlined.CalendarMonth),
+            NavItem("notifications", "Alerts", "Alerts", Icons.Outlined.Notifications),
+            NavItem("settings", "Settings", "Settings", Icons.Outlined.Settings),
+        )
+    }
+    if (role == "cr" || role == "lr") {
+        return listOf(
+            NavItem("mark", "Mark attendance", "Mark", Icons.Outlined.Edit),
+            NavItem("section", "My section", "Section", Icons.Outlined.Groups),
+            NavItem("reports", "Reports", "Reports", Icons.Outlined.AdminPanelSettings),
+            NavItem("notifications", "Alerts", "Alerts", Icons.Outlined.Notifications),
+            NavItem("settings", "Settings", "Settings", Icons.Outlined.Settings),
+        )
+    }
+    return listOf(
+        NavItem("admin", "Admin", "Admin", Icons.Outlined.AdminPanelSettings),
+        NavItem("reports", "Reports", "Reports", Icons.Outlined.AdminPanelSettings),
+        NavItem("notifications", "Alerts", "Alerts", Icons.Outlined.Notifications),
+        NavItem("settings", "Settings", "Settings", Icons.Outlined.Settings),
+    )
+}
+
+/** Translate links stored on notifications (web paths) to native routes. */
+fun resolveNativeRoute(link: String?, role: String?): String? {
+    if (link.isNullOrBlank()) return null
+    val trimmed = link.trim().substringBefore('?').substringBefore('#')
+    if (!trimmed.startsWith("/")) return null
+    val mapped = when (trimmed) {
+        "/" -> homeRouteFor(role)
+        "/calendar" -> "attendance"
+        "/attendance" -> "attendance"
+        "/timetable" -> "timetable"
+        "/notifications" -> "notifications"
+        "/alerts" -> "notifications"
+        "/settings" -> "settings"
+        "/mark" -> "mark"
+        "/section" -> "section"
+        "/reports" -> "reports"
+        "/admin" -> "admin"
+        else -> null
+    }
+    if (mapped == null) return null
+    val allowed = navFor(role).map { it.route }
+    return if (mapped in allowed) mapped else null
+}
+
+@Composable
+fun AppRoot(vm: AppViewModel) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        vm.events.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    when {
+        state.booting -> BootLoading()
+        !state.signedIn && state.bootError != null -> BootErrorScreen(state.bootError ?: "Could not reach the server.") { vm.boot() }
+        !state.signedIn -> LoginScreen(vm, state)
+        state.mustChangePassword || state.profile?.mustChangePassword == true -> ChangePasswordScreen(vm, state)
+        else -> SignedInShell(vm, state)
+    }
+}
+
+@Composable
+private fun BootErrorScreen(message: String, onRetry: () -> Unit) {
+    val c = AppTheme.colors
+    Box(Modifier.fillMaxSize().background(c.bg).padding(24.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Logo()
+            Spacer(Modifier.height(20.dp))
+            Notice(message, tone = "danger")
+            Spacer(Modifier.height(16.dp))
+            AppButton(text = "Try again", onClick = onRetry)
+        }
+    }
+}
+
+@Composable
+fun SessionTimerChip(deadline: Long?) {
+    if (deadline == null) return
+    val c = AppTheme.colors
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(deadline) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(500)
+        }
+    }
+    val remaining = (deadline - now).coerceAtLeast(0L)
+    val urgent = remaining <= 30_000
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (urgent) c.dangerSoft else c.surface)
+            .border(1.dp, if (urgent) c.danger.copy(alpha = 0.5f) else c.line, RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Outlined.Settings,
+            contentDescription = null,
+            tint = if (urgent) c.danger else c.ink2,
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            formatSessionRemaining(remaining),
+            fontFamily = BodyFont,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            color = if (urgent) c.danger else c.ink2,
+        )
+    }
+}
+
+@Composable
+private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
+    val c = AppTheme.colors
+    val context = LocalContext.current
+    val online = rememberOnline()
+    val nav = rememberNavController()
+    val role = state.profile?.role
+    val items = navFor(role)
+    val home = homeRouteFor(role)
+    val backStack by nav.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route ?: home
+
+    // Ask for POST_NOTIFICATIONS on Android 13+ once signed in.
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(state.profile?.id) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                try {
+                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        BackgroundScheduler.scheduleOfflineSync(context)
+    }
+
+    // Flush the offline queue whenever online and the app bumps dataVersion.
+    LaunchedEffect(online, state.dataVersion, state.profile?.id) {
+        if (!online || state.profile == null) return@LaunchedEffect
+        try {
+            val result: FlushResult = withContext(Dispatchers.IO) { vm.container.offlineQueue.flush() }
+            if (result.synced > 0) {
+                val word = if (result.synced == 1) "batch" else "batches"
+                vm.toast("Synced ${result.synced} saved attendance $word.")
+                vm.bumpDataVersion()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    val go: (String) -> Unit = { route ->
+        if (route != currentRoute) {
+            nav.navigate(route) {
+                popUpTo(home)
+                launchSingleTop = true
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        // Top bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(c.bg.copy(alpha = 0.96f))
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp)
+                .height(60.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)),
+            ) {
+                Logo(compact = false)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SessionTimerChip(state.sessionDeadline)
+                AppIconButton(
+                    icon = Icons.Outlined.Notifications,
+                    contentDescription = if (state.unreadCount > 0) "Alerts, ${state.unreadCount} unread" else "Alerts",
+                    onClick = { go("notifications") },
+                    badge = if (state.unreadCount > 0) (if (state.unreadCount > 9) "9+" else state.unreadCount.toString()) else null,
+                )
+                AppIconButton(
+                    icon = if (state.theme == "dark") Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                    contentDescription = if (state.theme == "dark") "Switch to light theme" else "Switch to dark theme",
+                    onClick = { vm.setTheme(if (state.theme == "dark") "light" else "dark") },
+                )
+            }
+        }
+
+        if (!online) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.WifiOff, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "You're offline. Saved attendance will sync when you're back online.",
+                    fontFamily = BodyFont,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = c.warning,
+                )
+            }
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            NavHost(navController = nav, startDestination = home) {
+                composable("home") { StudentHomeScreen(vm, state, go) }
+                composable("attendance") { StudentAttendanceScreen(vm, state) }
+                composable("timetable") { StudentTimetableScreen(vm, state) }
+                composable("notifications") { NotificationsScreen(vm, state, go) }
+                composable("settings") { SettingsScreen(vm, state) }
+                composable("mark") { MarkScreen(vm, state) }
+                composable("section") { SectionScreen(vm, state) }
+                composable("reports") { ReportsScreen(vm, state, go) }
+                composable("admin") { AdminScreen(vm, state) }
+            }
+        }
+
+        // Bottom navigation
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(c.surface)
+                .border(1.dp, c.line)
+                .navigationBarsPadding()
+                .height(66.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { item ->
+                val active = currentRoute == item.route
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { go(item.route) }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (active) c.accentSoft else Color.Transparent)
+                            .padding(horizontal = 14.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            item.icon,
+                            contentDescription = item.label,
+                            tint = if (active) c.accent else c.muted,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        item.shortLabel,
+                        fontFamily = BodyFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp,
+                        color = if (active) c.accent else c.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                // clickable area overlay handled by making the whole column clickable
+            }
+        }
+    }
+}
+
+/** Standard scrollable page container used by every screen. */
+@Composable
+fun ScreenColumn(content: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scroll)
+            .padding(horizontal = 16.dp)
+            .padding(top = 16.dp, bottom = 32.dp),
+    ) {
+        content()
+    }
+}

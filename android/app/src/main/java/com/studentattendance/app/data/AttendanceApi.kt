@@ -1,0 +1,401 @@
+package com.studentattendance.app.data
+
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+data class RepWithProfile(val rep: SectionRep, val profile: RepProfile?)
+
+/** Typed wrappers around every PostgREST table query, RPC and Edge Function. */
+class AttendanceApi(private val api: SupabaseService) {
+    private val json get() = api.json
+
+    private fun jp(value: String?): JsonElement = if (value == null) JsonNull else JsonPrimitive(value)
+
+    private suspend inline fun <reified T> rpc(name: String, payload: JsonObject = JsonObject(emptyMap())): T =
+        api.rpc(name, payload)
+
+    private suspend fun rpcVoid(name: String, payload: JsonObject = JsonObject(emptyMap())) {
+        api.rpcRaw(name, payload)
+    }
+
+    // --- Profile & auth helpers -------------------------------------------
+
+    suspend fun fetchProfile(userId: String): Profile? = api.selectMaybe(
+        "profiles",
+        listOf("select" to "*", "id" to "eq.$userId"),
+    )
+
+    suspend fun fetchMyAttendance(): MyAttendance = rpc("get_my_attendance")
+    suspend fun completePasswordChange() = rpcVoid("complete_password_change")
+
+    suspend fun claimActiveSession(sessionId: String, force: Boolean): Boolean =
+        rpc<JsonElement>("claim_active_session", SupabaseService.buildJsonObject {
+            put("p_session_id", JsonPrimitive(sessionId))
+            put("p_force", JsonPrimitive(force))
+        }).jsonPrimitive.booleanOrNull ?: false
+
+    suspend fun checkActiveSession(sessionId: String): Boolean =
+        rpc<JsonElement>("check_active_session", SupabaseService.buildJsonObject {
+            put("p_session_id", JsonPrimitive(sessionId))
+        }).jsonPrimitive.booleanOrNull ?: false
+
+    suspend fun releaseActiveSession(sessionId: String): Boolean =
+        rpc<JsonElement>("release_active_session", SupabaseService.buildJsonObject {
+            put("p_session_id", JsonPrimitive(sessionId))
+        }).jsonPrimitive.booleanOrNull ?: false
+
+    // --- Attendance mutations ---------------------------------------------
+
+    suspend fun saveAttendanceBatch(
+        sectionId: String,
+        session: SessionInput,
+        records: List<AttendanceRowInput>,
+        reason: String?,
+    ): SaveBatchResult = rpc("save_attendance_batch", SupabaseService.buildJsonObject {
+        put("p_section_id", JsonPrimitive(sectionId))
+        put("p_session", json.encodeToJsonElement(SessionInput.serializer(), session))
+        put("p_records", json.encodeToJsonElement(ListSerializer(AttendanceRowInput.serializer()), records))
+        put("p_reason", jp(reason))
+    })
+
+    suspend fun setSessionState(
+        sectionId: String,
+        session: SessionInput,
+        status: String,
+        reason: String,
+    ): SetSessionStateResult = rpc("set_session_state", SupabaseService.buildJsonObject {
+        put("p_section_id", JsonPrimitive(sectionId))
+        put("p_session", json.encodeToJsonElement(SessionInput.serializer(), session))
+        put("p_status", JsonPrimitive(status))
+        put("p_reason", JsonPrimitive(reason))
+    })
+
+    suspend fun updateAttendanceRecord(recordId: String, status: String, reason: String): UpdateRecordResult =
+        rpc("update_attendance_record", SupabaseService.buildJsonObject {
+            put("p_record_id", JsonPrimitive(recordId))
+            put("p_status", JsonPrimitive(status))
+            put("p_reason", JsonPrimitive(reason))
+        })
+
+    suspend fun submitDispute(recordId: String, message: String): DisputeResult =
+        rpc("submit_dispute", SupabaseService.buildJsonObject {
+            put("p_record_id", JsonPrimitive(recordId))
+            put("p_message", JsonPrimitive(message))
+        })
+
+    suspend fun resolveDispute(disputeId: String, approve: Boolean): DisputeResult =
+        rpc("resolve_dispute", SupabaseService.buildJsonObject {
+            put("p_dispute_id", JsonPrimitive(disputeId))
+            put("p_approve", JsonPrimitive(approve))
+        })
+
+    // --- Notifications -----------------------------------------------------
+
+    suspend fun markNotificationsRead(ids: List<String>? = null): Int {
+        val payload = SupabaseService.buildJsonObject {
+            if (ids.isNullOrEmpty()) put("p_ids", JsonNull)
+            else put("p_ids", JsonArray(ids.map { JsonPrimitive(it) }))
+        }
+        return try {
+            rpc<JsonElement>("mark_notifications_read", payload).jsonPrimitive.intOrNull ?: 0
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    suspend fun updateNotificationPreferences(dailyReminder: Boolean, emailFallback: Boolean): NotificationPreference =
+        rpc("update_notification_preferences", SupabaseService.buildJsonObject {
+            put("p_daily_reminder", JsonPrimitive(dailyReminder))
+            put("p_email_fallback", JsonPrimitive(emailFallback))
+        })
+
+    // --- Reports & admin ---------------------------------------------------
+
+    suspend fun getSectionOverview(sectionId: String): SectionOverview =
+        rpc("get_section_overview", SupabaseService.buildJsonObject {
+            put("p_section_id", JsonPrimitive(sectionId))
+        })
+
+    suspend fun getSectionReport(sectionId: String, from: String, to: String): SectionReport =
+        rpc("get_section_report", SupabaseService.buildJsonObject {
+            put("p_section_id", JsonPrimitive(sectionId))
+            put("p_from", JsonPrimitive(from))
+            put("p_to", JsonPrimitive(to))
+        })
+
+    suspend fun getSuspiciousActivity(days: Int? = null): SuspiciousActivity =
+        rpc("get_suspicious_activity", SupabaseService.buildJsonObject {
+            if (days == null) put("p_days", JsonNull) else put("p_days", JsonPrimitive(days))
+        })
+
+    suspend fun adminCreateSection(name: String, year: Int, department: String): CreatedSection =
+        rpc("admin_create_section", SupabaseService.buildJsonObject {
+            put("p_name", JsonPrimitive(name))
+            put("p_year", JsonPrimitive(year))
+            put("p_department", JsonPrimitive(department))
+        })
+
+    suspend fun adminMoveStudent(studentId: String, sectionId: String, effectiveOn: String?): MoveStudentResult =
+        rpc("admin_move_student", SupabaseService.buildJsonObject {
+            put("p_student_id", JsonPrimitive(studentId))
+            put("p_section_id", JsonPrimitive(sectionId))
+            put("p_effective_on", jp(effectiveOn))
+        })
+
+    suspend fun adminUpdateSettings(
+        attendanceThreshold: Int,
+        warningThreshold: Int,
+        excusedCountsPresent: Boolean,
+        timezone: String,
+    ): AppSettings = rpc("admin_update_settings", SupabaseService.buildJsonObject {
+        put("p_attendance_threshold", JsonPrimitive(attendanceThreshold))
+        put("p_warning_threshold", JsonPrimitive(warningThreshold))
+        put("p_excused_counts_present", JsonPrimitive(excusedCountsPresent))
+        put("p_timezone", JsonPrimitive(timezone))
+    })
+
+    // --- Representatives: timetable & notices -----------------------------
+
+    suspend fun repSaveSubject(subjectId: String?, name: String, code: String, facultyName: String?): RepSavedSubject =
+        rpc("rep_save_subject", SupabaseService.buildJsonObject {
+            put("p_subject_id", jp(subjectId))
+            put("p_name", JsonPrimitive(name))
+            put("p_code", JsonPrimitive(code))
+            put("p_faculty_name", jp(facultyName))
+        })
+
+    suspend fun repSaveTimetableSlot(
+        slotId: String?,
+        subjectId: String,
+        dayOfWeek: Int,
+        periodNo: Int,
+        startTime: String,
+        endTime: String,
+        room: String?,
+    ): RepSavedSlot = rpc("rep_save_timetable_slot", SupabaseService.buildJsonObject {
+        put("p_slot_id", jp(slotId))
+        put("p_subject_id", JsonPrimitive(subjectId))
+        put("p_day_of_week", JsonPrimitive(dayOfWeek))
+        put("p_period_no", JsonPrimitive(periodNo))
+        put("p_start_time", JsonPrimitive(startTime))
+        put("p_end_time", JsonPrimitive(endTime))
+        put("p_room", jp(room))
+    })
+
+    suspend fun repDeleteTimetableSlot(slotId: String): JsonElement =
+        rpc("rep_delete_timetable_slot", SupabaseService.buildJsonObject {
+            put("p_slot_id", JsonPrimitive(slotId))
+        })
+
+    suspend fun repSendNotice(title: String, body: String): RepNoticeResult =
+        rpc("rep_send_notice", SupabaseService.buildJsonObject {
+            put("p_title", JsonPrimitive(title))
+            put("p_body", JsonPrimitive(body))
+        })
+
+    // --- Edge Functions ----------------------------------------------------
+
+    suspend fun importStudents(sectionId: String, rows: List<ImportRowPayload>): ImportResult {
+        val payload = SupabaseService.buildJsonObject {
+            put("section_id", JsonPrimitive(sectionId))
+            put("rows", json.encodeToJsonElement(ListSerializer(ImportRowPayload.serializer()), rows))
+        }
+        return json.decodeFromString(api.edgeRaw("admin-import-students", payload, null))
+    }
+
+    suspend fun resetPassword(profileId: String): ResetPasswordResult {
+        val payload = SupabaseService.buildJsonObject { put("profile_id", JsonPrimitive(profileId)) }
+        return json.decodeFromString(api.edgeRaw("admin-reset-password", payload, null))
+    }
+
+    suspend fun manageRepsCreate(
+        sectionId: String,
+        repType: String,
+        regNo: String,
+        fullName: String,
+        contactEmail: String?,
+    ): RepResult {
+        val payload = SupabaseService.buildJsonObject {
+            put("action", JsonPrimitive("create"))
+            put("section_id", JsonPrimitive(sectionId))
+            put("rep_type", JsonPrimitive(repType))
+            put("reg_no", JsonPrimitive(regNo))
+            put("full_name", JsonPrimitive(fullName))
+            put("contact_email", jp(contactEmail))
+        }
+        return json.decodeFromString(api.edgeRaw("admin-manage-reps", payload, null))
+    }
+
+    suspend fun manageRepsAssign(sectionId: String, repType: String, profileId: String): RepResult {
+        val payload = SupabaseService.buildJsonObject {
+            put("action", JsonPrimitive("assign"))
+            put("section_id", JsonPrimitive(sectionId))
+            put("rep_type", JsonPrimitive(repType))
+            put("profile_id", JsonPrimitive(profileId))
+        }
+        return json.decodeFromString(api.edgeRaw("admin-manage-reps", payload, null))
+    }
+
+    suspend fun manageRepsRemove(profileId: String): RepResult {
+        val payload = SupabaseService.buildJsonObject {
+            put("action", JsonPrimitive("remove"))
+            put("profile_id", JsonPrimitive(profileId))
+        }
+        return json.decodeFromString(api.edgeRaw("admin-manage-reps", payload, null))
+    }
+
+    // --- Table reads -------------------------------------------------------
+
+    suspend fun fetchNotifications(): List<NotificationItem> = api.selectList(
+        "notifications",
+        listOf("select" to "*", "order" to "created_at.desc", "limit" to "100"),
+    )
+
+    suspend fun fetchNotificationPreferences(): NotificationPreference =
+        api.selectMaybe<NotificationPreference>(
+            "notification_preferences",
+            listOf("select" to "profile_id,daily_reminder,email_fallback"),
+        ) ?: NotificationPreference()
+
+    suspend fun fetchSections(): List<Section> = api.selectList(
+        "sections",
+        listOf("select" to "*", "order" to "year.asc", "order" to "name.asc"),
+    )
+
+    suspend fun fetchSection(sectionId: String): Section? = api.selectMaybe(
+        "sections",
+        listOf("select" to "*", "id" to "eq.$sectionId"),
+    )
+
+    suspend fun fetchSectionRoster(sectionId: String): List<Profile> = api.selectList(
+        "profiles",
+        listOf("select" to "*", "section_id" to "eq.$sectionId", "role" to "eq.student", "order" to "reg_no.asc"),
+    )
+
+    suspend fun fetchSectionReps(sectionId: String): List<RepWithProfile> {
+        val reps = api.selectList<SectionRep>(
+            "section_reps",
+            listOf("select" to "*", "section_id" to "eq.$sectionId"),
+        )
+        if (reps.isEmpty()) return emptyList()
+        val idList = reps.joinToString(",") { it.profileId }
+        val profiles = api.selectList<RepProfile>(
+            "profiles",
+            listOf(
+                "select" to "id,reg_no,full_name,contact_email,must_change_password",
+                "id" to "in.($idList)",
+            ),
+        )
+        val map = profiles.associateBy { it.id }
+        return reps.map { RepWithProfile(it, map[it.profileId]) }
+    }
+
+    suspend fun fetchSubjects(sectionId: String, activeOnly: Boolean = true): List<Subject> {
+        val params = mutableListOf(
+            "select" to "*",
+            "section_id" to "eq.$sectionId",
+            "order" to "code.asc",
+        )
+        if (activeOnly) params.add("is_active" to "eq.true")
+        return api.selectList("subjects", params)
+    }
+
+    suspend fun fetchTimetable(sectionId: String): List<TimetableSlot> = api.selectList(
+        "timetable_slots",
+        listOf(
+            "select" to "*",
+            "section_id" to "eq.$sectionId",
+            "order" to "day_of_week.asc",
+            "order" to "period_no.asc",
+        ),
+    )
+
+    suspend fun fetchSectionNotices(sectionId: String): List<SectionNotice> = api.selectList(
+        "section_notices",
+        listOf(
+            "select" to "*",
+            "section_id" to "eq.$sectionId",
+            "order" to "created_at.desc",
+            "limit" to "30",
+        ),
+    )
+
+    suspend fun fetchHolidays(): List<Holiday> = api.selectList(
+        "holidays",
+        listOf("select" to "id,section_id,date,title", "order" to "date.asc"),
+    )
+
+    suspend fun fetchSectionSessions(sectionId: String, from: String, to: String): List<ClassSession> = api.selectList(
+        "class_sessions",
+        listOf(
+            "select" to "*",
+            "section_id" to "eq.$sectionId",
+            "date" to "gte.$from",
+            "date" to "lte.$to",
+            "order" to "date.desc",
+            "order" to "period_no.desc",
+        ),
+    )
+
+    suspend fun fetchSectionEnrollments(sectionId: String): List<EnrollmentRow> = api.selectList(
+        "section_enrollments",
+        listOf(
+            "select" to "profile_id,section_id,started_on,ended_on",
+            "section_id" to "eq.$sectionId",
+        ),
+    )
+
+    suspend fun fetchSectionRecords(sectionId: String, from: String, to: String): List<SectionRecord> = api.selectList(
+        "attendance_records",
+        listOf(
+            "select" to "id,session_id,student_id,status,updated_at,marked_by,class_sessions!inner(id,date,period_no,status,section_id,subject_id)",
+            "class_sessions.section_id" to "eq.$sectionId",
+            "class_sessions.date" to "gte.$from",
+            "class_sessions.date" to "lte.$to",
+        ),
+    )
+
+    suspend fun fetchMyHistory(): List<HistorySession> = api.selectList(
+        "class_sessions",
+        listOf(
+            "select" to "id,date,period_no,start_time,end_time,room,status,subject_id,section_id,subjects!class_sessions_subject_id_section_id_fkey(name,code),attendance_records(id,status,updated_at)",
+            "order" to "date.desc",
+            "order" to "period_no.desc",
+            "limit" to "240",
+        ),
+    )
+
+    suspend fun fetchMyDisputes(): List<StudentDisputeRow> = api.selectList(
+        "disputes",
+        listOf(
+            "select" to "id,record_id,student_id,message,status,resolved_at,created_at,attendance_records!disputes_record_id_fkey(id,class_sessions!attendance_records_session_id_fkey(id,date,period_no,subject_id,subjects!class_sessions_subject_id_section_id_fkey(name,code)))",
+            "order" to "created_at.desc",
+            "limit" to "60",
+        ),
+    )
+
+    suspend fun fetchRepDisputes(): List<StudentDisputeRow> = api.selectList(
+        "disputes",
+        listOf(
+            "select" to "id,record_id,student_id,message,status,created_at,resolved_at,attendance_records!disputes_record_id_fkey(id,status,class_sessions!attendance_records_session_id_fkey(id,date,period_no,status,section_id,subjects!class_sessions_subject_id_section_id_fkey(name,code)),profiles!attendance_records_student_id_fkey(full_name,reg_no))",
+            "order" to "created_at.desc",
+            "limit" to "100",
+        ),
+    )
+}
+
+@kotlinx.serialization.Serializable
+data class ImportRowPayload(
+    @kotlinx.serialization.SerialName("reg_no") val regNo: String,
+    @kotlinx.serialization.SerialName("full_name") val fullName: String,
+    @kotlinx.serialization.SerialName("contact_email") val contactEmail: String? = null,
+)
