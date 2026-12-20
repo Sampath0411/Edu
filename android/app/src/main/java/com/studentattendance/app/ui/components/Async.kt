@@ -23,20 +23,32 @@ class AsyncHandle<T>(val state: Async<T>, val reload: () -> Unit) {
 
 /**
  * Runs a suspending loader whenever [keys] change or [reload] is invoked.
+ *
+ * Integer keys are the sync version (`state.dataVersion`). When only those change
+ * (15s auto-sync poll, resume, post-write bump) the loader re-runs in the
+ * background and the already-loaded data stays on screen, so polling never
+ * flashes a spinner. Changing any other key (date, section, subject…) starts a
+ * fresh load and shows the loading state again.
  */
 @Composable
 fun <T> useAsync(vararg keys: Any?, loader: suspend () -> T): AsyncHandle<T> {
     var tick by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<Async<T>>(Async.Loading) }
+    var lastScope by remember { mutableStateOf<List<Any?>?>(null) }
     val keyList = keys.toList()
+    val scope = keyList.filter { it !is Int }
     LaunchedEffect(tick, keyList) {
-        state = Async.Loading
+        val backgroundRefresh = scope == lastScope && state is Async.Success
+        lastScope = scope
+        if (!backgroundRefresh) state = Async.Loading
         state = try {
             Async.Success(loader())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            Async.Failure(errorMessage(e, "Something went wrong. Please try again."))
+            // Keep showing the last good data if a background refresh fails;
+            // surface the error when there is nothing valid on screen yet.
+            if (backgroundRefresh) state else Async.Failure(errorMessage(e, "Something went wrong. Please try again."))
         }
     }
     return AsyncHandle(state) { tick++ }

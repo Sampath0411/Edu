@@ -253,7 +253,7 @@ fun AdminScreen(vm: AppViewModel, state: AppUiState) {
                     options = listOf(
                         SegmentOption("students", "Students"),
                         SegmentOption("import", "Import"),
-                        SegmentOption("reps", "Representatives"),
+                        SegmentOption("reps", "Reps"),
                         SegmentOption("rules", "Rules"),
                     ),
                 )

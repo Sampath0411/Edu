@@ -74,22 +74,33 @@ export interface FlushResult {
   lastError: string | null;
 }
 
-/** Try to send every queued batch. Successful ones are removed; failed ones stay for later. */
-export async function flushPendingMarks(): Promise<FlushResult> {
-  const pending = await listPendingMarks();
-  let synced = 0;
-  let failed = 0;
-  let lastError: string | null = null;
+// Guards against two flushes (e.g. the online event and the focus listener)
+// sending the same queued batch at the same time.
+let flushInFlight: Promise<FlushResult> | null = null;
 
-  for (const item of pending) {
-    try {
-      await saveAttendanceBatch(item.sectionId, item.session, item.records, item.reason);
-      if (item.id !== undefined) await removePendingMark(item.id);
-      synced += 1;
-    } catch (error) {
-      failed += 1;
-      lastError = error instanceof Error ? error.message : 'Could not sync.';
+/** Try to send every queued batch. Successful ones are removed; failed ones stay for later. */
+export function flushPendingMarks(): Promise<FlushResult> {
+  if (flushInFlight) return flushInFlight;
+  const run = (async (): Promise<FlushResult> => {
+    const pending = await listPendingMarks();
+    let synced = 0;
+    let failed = 0;
+    let lastError: string | null = null;
+
+    for (const item of pending) {
+      try {
+        await saveAttendanceBatch(item.sectionId, item.session, item.records, item.reason);
+        if (item.id !== undefined) await removePendingMark(item.id);
+        synced += 1;
+      } catch (error) {
+        failed += 1;
+        lastError = error instanceof Error ? error.message : 'Could not sync.';
+      }
     }
-  }
-  return { synced, failed, lastError };
+    return { synced, failed, lastError };
+  })();
+  flushInFlight = run.finally(() => {
+    flushInFlight = null;
+  });
+  return flushInFlight;
 }

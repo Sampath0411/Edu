@@ -4,6 +4,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { ApiError, getMyAttendance, getSectionOverview, getSectionReport, getSuspiciousActivity } from '../lib/api';
+import { STATIC_QUERY_STALE_TIME_MS } from '../lib/sync';
 import type {
   AttendanceStatus,
   ClassSession,
@@ -131,7 +132,6 @@ export function useNotifications(enabled = true) {
   return useQuery({
     queryKey: queryKeys.notifications,
     enabled,
-    refetchInterval: 60_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('notifications')
@@ -165,6 +165,8 @@ export function useNotificationPreferences(enabled = true) {
 export function useSections() {
   return useQuery({
     queryKey: queryKeys.sections,
+    refetchInterval: false,
+    staleTime: STATIC_QUERY_STALE_TIME_MS,
     queryFn: async () => {
       const { data, error } = await supabase.from('sections').select('*').order('year').order('name');
       if (error) throw new ApiError(error.message, error.code);
@@ -277,6 +279,8 @@ export function useSectionNotices(sectionId: string | null | undefined, enabled 
 export function useHolidays() {
   return useQuery({
     queryKey: queryKeys.holidays,
+    refetchInterval: false,
+    staleTime: STATIC_QUERY_STALE_TIME_MS,
     queryFn: async () => {
       const { data, error } = await supabase.from('holidays').select('id, section_id, date, title').order('date');
       if (error) throw new ApiError(error.message, error.code);
@@ -346,7 +350,6 @@ export function useSectionReport(sectionId: string | null | undefined, from: str
     queryKey: queryKeys.report(sectionId, from, to),
     enabled: enabled && Boolean(sectionId),
     queryFn: () => getSectionReport(sectionId as string, from, to),
-    staleTime: 60_000,
   });
 }
 

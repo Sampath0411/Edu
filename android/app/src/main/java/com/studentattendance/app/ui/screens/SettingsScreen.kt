@@ -59,6 +59,7 @@ import com.studentattendance.app.data.NotificationPreference
 import com.studentattendance.app.ui.AppUiState
 import com.studentattendance.app.ui.AppViewModel
 import com.studentattendance.app.ui.ScreenColumn
+import com.studentattendance.app.ui.components.AlertDialogStyled
 import com.studentattendance.app.ui.components.AppButton
 import com.studentattendance.app.ui.components.AppCard
 import com.studentattendance.app.ui.components.AppPasswordField
@@ -78,6 +79,7 @@ import com.studentattendance.app.ui.components.useAsync
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
+import com.studentattendance.app.update.UpdateSettingsCard
 import com.studentattendance.app.util.checkPassword
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.initialsOf
@@ -204,6 +206,7 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
     var passwordError by remember { mutableStateOf<String?>(null) }
     var passwordBusy by remember { mutableStateOf(false) }
     var signingOut by remember { mutableStateOf(false) }
+    var confirmSignOut by remember { mutableStateOf(false) }
 
     val checks = checkPassword(newPassword)
     val strength = passwordStrength(newPassword)
@@ -629,6 +632,15 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
 
         Spacer(Modifier.height(26.dp))
 
+        // App updates
+        SectionTitle(
+            title = "App updates",
+            subtitle = "Check for the newest version and install it right from the app.",
+        )
+        UpdateSettingsCard()
+
+        Spacer(Modifier.height(26.dp))
+
         // Session
         SectionTitle(
             title = "Session",
@@ -656,11 +668,44 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
             Spacer(Modifier.height(14.dp))
             AppButton(
                 text = "Sign out",
-                onClick = { signOutNow() },
+                onClick = { confirmSignOut = true },
                 variant = ButtonVariant.SECONDARY,
                 icon = Icons.Outlined.Logout,
                 loading = signingOut,
                 fullWidth = true,
+            )
+        }
+
+        if (confirmSignOut) {
+            AlertDialogStyled(
+                title = "Sign out of this device?",
+                onDismiss = { if (!signingOut) confirmSignOut = false },
+                description = "You will need to sign in again. Local notifications stop until you sign back in.",
+                content = {
+                    Notice(
+                        "Signing out also turns off quick sign-in on this device.",
+                        tone = "neutral",
+                    )
+                },
+                footer = {
+                    AppButton(
+                        text = "Cancel",
+                        onClick = { confirmSignOut = false },
+                        variant = ButtonVariant.GHOST,
+                        enabled = !signingOut,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    AppButton(
+                        text = "Sign out",
+                        onClick = {
+                            confirmSignOut = false
+                            signOutNow()
+                        },
+                        variant = ButtonVariant.DANGER,
+                        icon = Icons.Outlined.Logout,
+                        loading = signingOut,
+                    )
+                },
             )
         }
     }

@@ -47,6 +47,7 @@ import {
 import { supabase } from '../../lib/supabase';
 import { errorMessage, saveAttendanceBatch, setSessionState } from '../../lib/api';
 import { pendingMarkCount, queuePendingMark } from '../../lib/offline';
+import { invalidateAttendanceQueries } from '../../lib/sync';
 import {
   attendancePercentRounded,
   riskState,
@@ -457,11 +458,7 @@ export default function MarkAttendancePage() {
       setStateDialog(null);
       loadedKeyRef.current = null;
       setQueuedBaseline(null);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['sessions'] }),
-        queryClient.invalidateQueries({ queryKey: ['records'] }),
-        queryClient.invalidateQueries({ queryKey: ['overview'] }),
-      ]);
+      await invalidateAttendanceQueries(queryClient);
     } catch (error) {
       if (isNetworkError(error)) {
         setStateError('You appear to be offline. Connect to the internet and try again.');
@@ -523,11 +520,7 @@ export default function MarkAttendancePage() {
       loadedKeyRef.current = null;
       setQueuedBaseline(null);
       setReasonNote('');
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['sessions'] }),
-        queryClient.invalidateQueries({ queryKey: ['records'] }),
-        queryClient.invalidateQueries({ queryKey: ['overview'] }),
-      ]);
+      await invalidateAttendanceQueries(queryClient);
     } catch (error) {
       if (isNetworkError(error)) {
         await queueForLater();

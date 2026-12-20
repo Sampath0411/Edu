@@ -37,6 +37,7 @@ import {
 import { ConfirmDialog, Modal, useToast } from '../components/overlays';
 import { queryKeys, useNotificationPreferences, useSection } from '../hooks/queries';
 import { errorMessage, updateNotificationPreferences } from '../lib/api';
+import { STATIC_QUERY_STALE_TIME_MS } from '../lib/sync';
 import {
   currentPushSubscription,
   disablePush,
@@ -169,6 +170,8 @@ export default function SettingsPage() {
   // --- Passkeys -------------------------------------------------------------
   const passkeysQuery = useQuery({
     queryKey: ['passkeys'],
+    refetchInterval: false,
+    staleTime: STATIC_QUERY_STALE_TIME_MS,
     queryFn: async () => {
       const { data, error } = await supabase.from('passkeys').select('*').order('created_at', { ascending: false });
       if (error) throw new Error(error.message);
@@ -217,6 +220,8 @@ export default function SettingsPage() {
   // --- Trusted devices ------------------------------------------------------
   const devicesQuery = useQuery({
     queryKey: ['trusted-devices'],
+    refetchInterval: false,
+    staleTime: STATIC_QUERY_STALE_TIME_MS,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('trusted_devices')

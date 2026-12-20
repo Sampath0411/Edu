@@ -22,6 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeProvider';
 import { useNotifications } from '../hooks/queries';
 import { flushPendingMarks } from '../lib/offline';
+import { invalidateAttendanceQueries, SYNC_POLL_INTERVAL_MS } from '../lib/sync';
 import { formatSessionRemaining } from '../lib/sessionTimer';
 import { Logo, cx, IconButton } from './ui';
 import { useToast } from './overlays';
@@ -179,7 +180,9 @@ function useOnline(): boolean {
   return online;
 }
 
-/** Flushes queued attendance batches when connectivity returns. */
+/** Flushes queued attendance batches when connectivity returns, and retries
+ * every 15 s while the tab is visible so a flaky (not fully offline) link
+ * still syncs without a manual reload. */
 function useOfflineSync() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -188,21 +191,37 @@ function useOfflineSync() {
   useEffect(() => {
     if (!online) return;
     let cancelled = false;
-    (async () => {
-      const result = await flushPendingMarks();
-      if (cancelled) return;
-      if (result.synced > 0) {
-        toast(`Synced ${result.synced} saved attendance ${result.synced === 1 ? 'batch' : 'batches'}.`, 'success');
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ['sessions'] }),
-          queryClient.invalidateQueries({ queryKey: ['records'] }),
-          queryClient.invalidateQueries({ queryKey: ['overview'] }),
-          queryClient.invalidateQueries({ queryKey: ['my-attendance'] }),
-        ]);
+    let flushing = false;
+    const flush = async () => {
+      if (cancelled || flushing) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      flushing = true;
+      try {
+        const result = await flushPendingMarks();
+        if (cancelled) return;
+        if (result.synced > 0) {
+          toast(`Synced ${result.synced} saved attendance ${result.synced === 1 ? 'batch' : 'batches'}.`, 'success');
+          await invalidateAttendanceQueries(queryClient);
+        }
+      } catch {
+        // Queue stays intact; the next tick retries.
+      } finally {
+        flushing = false;
       }
-    })();
+    };
+    void flush();
+    const interval = window.setInterval(() => void flush(), SYNC_POLL_INTERVAL_MS);
+    const onFocus = () => void flush();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void flush();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [online, queryClient, toast]);
 

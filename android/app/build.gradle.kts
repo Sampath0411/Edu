@@ -6,6 +6,22 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// --- Release signing (see docs/RELEASE.md) ---------------------------------
+// CI (and local signed builds) provide these through environment variables:
+//   ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+// ANDROID_KEYSTORE_PATH defaults to android/app/keystore/release.jks (relative paths
+// resolve against the android/app module directory). When no keystore is present,
+// debug builds keep working and release builds fail with a clear message.
+val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val releaseKeystoreFile = if (releaseKeystorePath != null) file(releaseKeystorePath) else file("keystore/release.jks")
+val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val hasReleaseSigning = releaseKeystoreFile.exists() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.studentattendance.app"
     compileSdk = 36
@@ -14,15 +30,32 @@ android {
         applicationId = "com.studentattendance.app"
         minSdk = 26
         targetSdk = 36
+        // Single source of truth for the app version. Bump both lines with:
+        //   node scripts/release/bump-version.mjs <versionName> <versionCode>
+        // The Android release workflow reads these values to build latest.json.
         versionCode = 1
         versionName = "1.0.0"
         buildConfigField("String", "SUPABASE_URL", "\"https://laeiwkwntxxfeysgsppw.supabase.co\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"sb_publishable_0oih_lICPYIjfX1tHTULaw_5nlx7-xr\"")
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword.orEmpty()
+                keyAlias = releaseKeyAlias.orEmpty()
+                keyPassword = releaseKeyPassword.orEmpty()
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -40,6 +73,23 @@ android {
             "/META-INF/{AL2.0,LGPL2.1}",
             "META-INF/DEPENDENCIES",
             "META-INF/INDEX.LIST",
+        )
+    }
+}
+
+// Fail clearly when a release build is requested without a signing keystore,
+// instead of producing an unsigned APK that cannot install as an update.
+gradle.taskGraph.whenReady {
+    val wantsRelease = allTasks.any { task ->
+        task.path.startsWith("${project.path}:") &&
+            task.name.contains("Release") &&
+            (task.name.startsWith("assemble") || task.name.startsWith("bundle") || task.name.startsWith("package"))
+    }
+    if (wantsRelease && !hasReleaseSigning) {
+        throw GradleException(
+            "Release signing is not configured. Provide ANDROID_KEYSTORE_PATH (or place the keystore at " +
+                "android/app/keystore/release.jks) plus ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and " +
+                "ANDROID_KEY_PASSWORD. See docs/RELEASE.md.",
         )
     }
 }

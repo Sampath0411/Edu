@@ -33,14 +33,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -49,7 +52,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +80,8 @@ import com.studentattendance.app.ui.components.AppButton
 import com.studentattendance.app.ui.components.AppIconButton
 import com.studentattendance.app.ui.components.BootLoading
 import com.studentattendance.app.ui.components.Logo
+import com.studentattendance.app.ui.components.STARTUP_SPLASH_MIN_MS
+import com.studentattendance.app.ui.components.StartupSplash
 import com.studentattendance.app.ui.components.homeRouteFor
 import com.studentattendance.app.ui.components.Notice
 import com.studentattendance.app.ui.components.isCurrentlyOnline
@@ -93,6 +100,7 @@ import com.studentattendance.app.ui.screens.StudentTimetableScreen
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
+import com.studentattendance.app.update.UpdateBannerHost
 import com.studentattendance.app.util.formatSessionRemaining
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -104,7 +112,7 @@ fun navFor(role: String?): List<NavItem> {
     if (role == "student") {
         return listOf(
             NavItem("home", "Home", "Home", Icons.Outlined.Home),
-            NavItem("attendance", "Attendance", "Attend.", Icons.Outlined.CalendarMonth),
+            NavItem("attendance", "Attendance", "Attend.", Icons.Outlined.EventAvailable),
             NavItem("timetable", "Timetable", "Timetable", Icons.Outlined.CalendarMonth),
             NavItem("notifications", "Alerts", "Alerts", Icons.Outlined.Notifications),
             NavItem("settings", "Settings", "Settings", Icons.Outlined.Settings),
@@ -114,14 +122,14 @@ fun navFor(role: String?): List<NavItem> {
         return listOf(
             NavItem("mark", "Mark attendance", "Mark", Icons.Outlined.Edit),
             NavItem("section", "My section", "Section", Icons.Outlined.Groups),
-            NavItem("reports", "Reports", "Reports", Icons.Outlined.AdminPanelSettings),
+            NavItem("reports", "Reports", "Reports", Icons.Outlined.BarChart),
             NavItem("notifications", "Alerts", "Alerts", Icons.Outlined.Notifications),
             NavItem("settings", "Settings", "Settings", Icons.Outlined.Settings),
         )
     }
     return listOf(
         NavItem("admin", "Admin", "Admin", Icons.Outlined.AdminPanelSettings),
-        NavItem("reports", "Reports", "Reports", Icons.Outlined.AdminPanelSettings),
+        NavItem("reports", "Reports", "Reports", Icons.Outlined.BarChart),
         NavItem("notifications", "Alerts", "Alerts", Icons.Outlined.Notifications),
         NavItem("settings", "Settings", "Settings", Icons.Outlined.Settings),
     )
@@ -162,8 +170,18 @@ fun AppRoot(vm: AppViewModel) {
         }
     }
 
+    // Show the animated startup splash on cold start: keep it until booting has
+    // finished AND the animation has had its minimum time on screen.
+    var splashMinElapsed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!splashMinElapsed) {
+            delay(STARTUP_SPLASH_MIN_MS)
+            splashMinElapsed = true
+        }
+    }
+
     when {
-        state.booting -> BootLoading()
+        state.booting || !splashMinElapsed -> StartupSplash()
         !state.signedIn && state.bootError != null -> BootErrorScreen(state.bootError ?: "Could not reach the server.") { vm.boot() }
         !state.signedIn -> LoginScreen(vm, state)
         state.mustChangePassword || state.profile?.mustChangePassword == true -> ChangePasswordScreen(vm, state)
@@ -207,7 +225,7 @@ fun SessionTimerChip(deadline: Long?) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Outlined.Settings,
+            Icons.Outlined.Timer,
             contentDescription = null,
             tint = if (urgent) c.danger else c.ink2,
             modifier = Modifier.size(14.dp),
@@ -234,6 +252,11 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
     val home = homeRouteFor(role)
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: home
+
+    // Instant refresh when switching tabs (on top of the 15s foreground poll).
+    LaunchedEffect(currentRoute) {
+        if (state.profile != null) vm.bumpDataVersion()
+    }
 
     // Ask for POST_NOTIFICATIONS on Android 13+ once signed in.
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -323,6 +346,9 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
                 )
             }
         }
+
+        // In-app update banner + dialog (student attendance updater).
+        UpdateBannerHost()
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             NavHost(navController = nav, startDestination = home) {

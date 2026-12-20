@@ -604,9 +604,17 @@ fun <T> SegmentedControl(
     small: Boolean = false,
 ) {
     val c = AppTheme.colors
+    // Up to four short options share the full width equally so every option
+    // is visible at once (no clipped "Rules" tab on narrow screens). Larger
+    // sets fall back to a horizontal scroller.
+    val fillWidth = options.size <= 4
+    val rowModifier = if (fillWidth) {
+        modifier.fillMaxWidth()
+    } else {
+        modifier.horizontalScroll(rememberScrollState())
+    }
     Row(
-        modifier = modifier
-            .horizontalScroll(rememberScrollState())
+        modifier = rowModifier
             .background(c.surface2, RoundedCornerShape(12.dp))
             .border(1.dp, c.line, RoundedCornerShape(12.dp))
             .padding(4.dp),
@@ -620,18 +628,28 @@ fun <T> SegmentedControl(
                 color = if (active) c.surface else Color.Transparent,
                 contentColor = if (active) c.accent else c.muted,
                 shadowElevation = if (active) 1.dp else 0.dp,
+                modifier = if (fillWidth) Modifier.weight(1f) else Modifier,
             ) {
                 Row(
                     modifier = Modifier
+                        .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                         .heightIn(min = if (small) 32.dp else 40.dp)
-                        .padding(horizontal = if (small) 10.dp else 14.dp, vertical = 6.dp),
+                        .padding(horizontal = if (small) 8.dp else if (fillWidth) 6.dp else 14.dp, vertical = 6.dp),
+                    horizontalArrangement = if (fillWidth) Arrangement.Center else Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (opt.icon != null) {
                         Icon(opt.icon, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
                     }
-                    Text(opt.label, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = if (small) 12.sp else 14.sp, maxLines = 1)
+                    Text(
+                        opt.label,
+                        fontFamily = BodyFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (small) 12.sp else 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

@@ -234,15 +234,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (profile == null || !profile.isStudent || deadline == null) break
                 val remaining = deadline - System.currentTimeMillis()
                 if (remaining <= 0) {
-                    handleStudentExpired()
+                    // Do not call signOutInternal() from this job: it cancels
+                    // studentTimerJob, which would cancel this coroutine mid-sign-out
+                    // and leave the app stuck at 0:00 with an expired session.
+                    viewModelScope.launch { handleStudentExpired() }
                     break
                 }
                 delay(min(remaining, 1000L))
             }
         }
+        // Foreground auto-sync: every 15 seconds bump dataVersion (screens reload
+        // their queries in the background, stale-while-revalidate) and refresh
+        // the unread-alerts badge. Matches the web's 15s polling policy so the
+        // app and website converge within one sync interval.
         notificationsJob = viewModelScope.launch {
             while (isActive) {
-                delay(60_000)
+                delay(SYNC_INTERVAL_MS)
+                if (_state.value.profile == null) break
+                bumpDataVersion()
                 refreshUnreadCount()
             }
         }
@@ -257,6 +266,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (s.profile?.isStudent == true && deadline != null && System.currentTimeMillis() >= deadline) {
                 handleStudentExpired()
             }
+            // Instant refresh on resume: pull fresh server data right away.
+            bumpDataVersion()
             refreshUnreadCount()
         }
     }
@@ -639,4 +650,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private class ApiExceptionLocal(message: String) : Exception(message)
+
+    companion object {
+        /** Foreground refresh interval shared with the web app's polling policy. */
+        const val SYNC_INTERVAL_MS = 15_000L
+    }
 }

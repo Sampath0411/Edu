@@ -8,9 +8,168 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Student Attendance</title>
+    <style>
+      /* Startup splash: inline so it paints before React and works offline in the PWA shell. */
+      #app-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: #f5f1e8;
+        color: #13201e;
+        pointer-events: none;
+        opacity: 1;
+        transition: opacity 280ms ease;
+      }
+      #app-splash[data-theme='dark'] {
+        background: #0e1413;
+        color: #eef5f3;
+      }
+      @media (prefers-color-scheme: dark) {
+        #app-splash:not([data-theme='light']) {
+          background: #0e1413;
+          color: #eef5f3;
+        }
+      }
+      #app-splash.is-hiding {
+        opacity: 0;
+      }
+      .app-splash-mark {
+        display: grid;
+        place-items: center;
+        width: 76px;
+        height: 76px;
+        border-radius: 22px;
+        background: #0e7268;
+        box-shadow: 0 18px 40px -18px rgba(14, 114, 104, 0.75);
+        animation:
+          app-splash-pop 560ms cubic-bezier(0.22, 1.2, 0.36, 1) both,
+          app-splash-pulse 760ms ease-out 140ms 1 both;
+      }
+      .app-splash-mark svg {
+        width: 40px;
+        height: 40px;
+      }
+      .app-splash-name {
+        font-family: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+        font-size: 1.25rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.2;
+        animation: app-splash-rise 520ms ease-out 110ms both;
+      }
+      @keyframes app-splash-pop {
+        0% {
+          opacity: 0;
+          transform: scale(0.72);
+        }
+        55% {
+          opacity: 1;
+          transform: scale(1.06);
+        }
+        78% {
+          transform: scale(0.98);
+        }
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      @keyframes app-splash-pulse {
+        0%,
+        100% {
+          box-shadow:
+            0 18px 40px -18px rgba(14, 114, 104, 0.75),
+            0 0 0 0 rgba(14, 114, 104, 0.35);
+        }
+        50% {
+          box-shadow:
+            0 18px 40px -18px rgba(14, 114, 104, 0.75),
+            0 0 0 14px rgba(14, 114, 104, 0);
+        }
+      }
+      @keyframes app-splash-rise {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #app-splash {
+          transition-duration: 100ms;
+        }
+        .app-splash-mark,
+        .app-splash-name {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="app-splash" role="status" aria-label="Opening Student Attendance">
+      <div class="app-splash-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+      </div>
+      <div class="app-splash-name" aria-hidden="true">Student Attendance</div>
+    </div>
     <div id="root"></div>
+    <script>
+      (function () {
+        var el = document.getElementById('app-splash');
+        if (!el) {
+          window.__appReady = function () {};
+          return;
+        }
+        try {
+          var pref = window.localStorage.getItem('student-attendance-theme');
+          if (pref === 'light' || pref === 'dark') el.setAttribute('data-theme', pref);
+        } catch (e) {
+          /* storage unavailable: follow system theme */
+        }
+        var started = Date.now();
+        var minShow = 650;
+        var hidden = false;
+        var reactMounted = false;
+        function dismiss() {
+          if (hidden) return;
+          hidden = true;
+          el.classList.add('is-hiding');
+          window.setTimeout(function () {
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+          }, 320);
+        }
+        function waitForScreen() {
+          if (hidden) return;
+          // Keep the splash opaque until the first real screen (login, app
+          // shell or a boot/error heading) has painted, so the fade reveals
+          // the page itself rather than overlapping the in-app boot logo.
+          if (!reactMounted || !document.querySelector('#root h1, #root #regno, #root main')) {
+            window.setTimeout(waitForScreen, 60);
+            return;
+          }
+          window.setTimeout(dismiss, Math.max(0, minShow - (Date.now() - started)));
+        }
+        window.__appReady = function () {
+          if (reactMounted) return;
+          reactMounted = true;
+          waitForScreen();
+        };
+        // Safety net: never leave the splash over the app if React fails to boot.
+        window.setTimeout(function () {
+          if (!hidden && el) dismiss();
+        }, 6000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

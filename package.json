@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db": "node scripts/test-db.mjs",
+    "test:e2e": "playwright test",
     "icons": "node scripts/generate-icons.mjs",
     "seed:admin": "node scripts/create-admin.mjs"
   },
@@ -37,6 +38,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "@simplewebauthn/server": "^14.2.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^25.0.0",

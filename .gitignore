@@ -23,3 +23,8 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 *.log
+
+# Android release signing (never commit keystores)
+android/app/keystore/
+*.jks
+*.keystore

@@ -170,7 +170,29 @@ fun LoginScreen(vm: AppViewModel, state: AppUiState) {
                 )
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(16.dp))
+
+            // Session notices must be visible immediately on landing (above the
+            // hero) - previously they lived inside the sign-in card far below the
+            // fold, so signed-out users never saw why they were signed out.
+            if (state.sessionReplacedNotice) {
+                Notice(
+                    "You were signed out because this account signed in on another device. Only one device can be signed in at a time - sign in here again if you want to use this device instead.",
+                    tone = "warning",
+                )
+            } else if (state.sessionExpiredNotice) {
+                Notice(
+                    "You were signed out automatically because the 3-minute session limit ended. Sign in again to continue.",
+                    tone = "warning",
+                )
+            }
+
+            if (error != null) {
+                Spacer(Modifier.height(12.dp))
+                Notice(error ?: "", tone = "danger")
+            }
+
+            Spacer(Modifier.height(24.dp))
 
             // Kicker
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -358,20 +380,6 @@ fun LoginScreen(vm: AppViewModel, state: AppUiState) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
                 Spacer(Modifier.height(16.dp))
 
-                if (state.sessionReplacedNotice) {
-                    Notice(
-                        "You were signed out because this account signed in on another device. Only one device can be signed in at a time - sign in here again if you want to use this device instead.",
-                        tone = "warning",
-                    )
-                    Spacer(Modifier.height(14.dp))
-                } else if (state.sessionExpiredNotice) {
-                    Notice(
-                        "You were signed out automatically because the 3-minute session limit ended. Sign in again to continue.",
-                        tone = "warning",
-                    )
-                    Spacer(Modifier.height(14.dp))
-                }
-
                 if (quick != null) {
                     Column(
                         modifier = Modifier
@@ -445,11 +453,6 @@ fun LoginScreen(vm: AppViewModel, state: AppUiState) {
                         Box(Modifier.weight(1f).height(1.dp).background(c.line))
                     }
                     Spacer(Modifier.height(18.dp))
-                }
-
-                if (error != null) {
-                    Notice(error ?: "", tone = "danger")
-                    Spacer(Modifier.height(14.dp))
                 }
 
                 Field(

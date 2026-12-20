@@ -1,0 +1,210 @@
+name: Android release
+
+# Builds a signed release APK whenever android/** changes on main, publishes it as a
+# GitHub Release (tag android-v<versionName>) with app-release.apk + latest.json.
+# Installed apps poll https://github.com/Sampath0411/Edu/releases/latest/download/latest.json
+# and offer an in-app update when versionCode is newer than the installed build.
+#
+# Required repository secrets (see docs/RELEASE.md):
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'scripts/release/**'
+      - '.github/workflows/android-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Read app version from Gradle
+        id: version
+        run: |
+          set -euo pipefail
+          node scripts/release/read-version.mjs --github-output >> "$GITHUB_OUTPUT"
+          echo "Detected version: ${{ steps.version.outputs.version_name }} (versionCode ${{ steps.version.outputs.version_code }}), tag ${{ steps.version.outputs.tag }}"
+
+      # Idempotent: if this versionCode is already published (or the tag exists), stop
+      # quietly instead of failing or re-publishing. Bump the version to release.
+      - name: Check whether this version is already published
+        id: already
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.version.outputs.tag }}"
+          CODE="${{ steps.version.outputs.version_code }}"
+          skip=false
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists."
+            skip=true
+          fi
+
+          latest_json="$(curl -fsSL --retry 2 --retry-delay 2 --max-time 20 \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json" || true)"
+          if [ -n "$latest_json" ]; then
+            latest_code="$(printf '%s' "$latest_json" | node -e '
+              let s = "";
+              process.stdin.on("data", (d) => (s += d)).on("end", () => {
+                try { process.stdout.write(String(Number(JSON.parse(s).versionCode) || 0)); }
+                catch { process.stdout.write("0"); }
+              });
+            ')"
+            echo "Latest published versionCode: $latest_code; this build: $CODE"
+            if [ "$latest_code" -ge "$CODE" ]; then
+              echo "versionCode $CODE is not newer than the latest published versionCode $latest_code."
+              skip=true
+            fi
+          else
+            echo "No published latest.json found yet (first Android release)."
+          fi
+
+          if [ "$skip" = "true" ]; then
+            echo "::notice::Skipping release: versionCode $CODE / $TAG is already published (or not newer). Bump versionCode + versionName with scripts/release/bump-version.mjs to publish an update."
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
+      - name: Decode release keystore
+        if: steps.already.outputs.skip != 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is not set. See docs/RELEASE.md for the one-time keystore setup."
+            exit 1
+          fi
+          mkdir -p android/app/keystore
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/keystore/release.jks
+          if [ ! -s android/app/keystore/release.jks ]; then
+            echo "::error::Decoded keystore is empty. Check ANDROID_KEYSTORE_BASE64."
+            exit 1
+          fi
+          ls -l android/app/keystore/release.jks
+
+      - name: Build signed release APK
+        if: steps.already.outputs.skip != 'true'
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android/app/keystore/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD secrets must be set. See docs/RELEASE.md."
+            exit 1
+          fi
+          chmod +x gradlew
+          ./gradlew assembleRelease --console=plain --no-daemon
+
+      - name: Verify the release APK is signed with the release key
+        if: steps.already.outputs.skip != 'true'
+        working-directory: android
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK" ]; then
+            echo "::error::Expected signed release APK at android/$APK."
+            ls -la app/build/outputs/apk/release || true
+            exit 1
+          fi
+          APKSIGNER="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}" -path '*/build-tools/*/apksigner' -type f | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found in the Android SDK build-tools."
+            exit 1
+          fi
+          echo "Using $APKSIGNER"
+          CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
+          echo "$CERTS"
+          if printf '%s' "$CERTS" | grep -q "CN=Android Debug"; then
+            echo "::error::Release APK was signed with the Android debug key. Check the keystore secrets."
+            exit 1
+          fi
+          ls -lh "$APK"
+
+      - name: Generate latest.json
+        if: steps.already.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          NOTES_FILE="release-notes.md"
+          : > "$NOTES_FILE"
+
+          # Prefer an explicit release notes file when present, otherwise build notes
+          # from commits touching android/ since the previous android-v* tag.
+          for candidate in RELEASE_NOTES.md android/RELEASE_NOTES.md; do
+            if [ -f "$candidate" ] && [ -s "$candidate" ]; then
+              cp "$candidate" "$NOTES_FILE"
+              echo "Using release notes from $candidate"
+              break
+            fi
+          done
+          if [ ! -s "$NOTES_FILE" ]; then
+            PREV_TAG="$(git tag --list 'android-v*' --sort=-v:refname | head -n 1 || true)"
+            if [ -n "$PREV_TAG" ]; then
+              echo "Building release notes from commits since $PREV_TAG"
+              git log --no-merges --pretty=format:'- %s' "${PREV_TAG}..HEAD" -- android > "$NOTES_FILE" || true
+              printf '\n' >> "$NOTES_FILE"
+            fi
+          fi
+          if [ ! -s "$NOTES_FILE" ]; then
+            echo "Bug fixes and improvements." > "$NOTES_FILE"
+          fi
+
+          node scripts/release/generate-latest-json.mjs \
+            --version-name "${{ steps.version.outputs.version_name }}" \
+            --version-code "${{ steps.version.outputs.version_code }}" \
+            --apk android/app/build/outputs/apk/release/app-release.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --notes-file "$NOTES_FILE" \
+            --output latest.json
+          echo "--- latest.json ---"
+          cat latest.json
+
+      - name: Publish GitHub Release
+        if: steps.already.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            "android/app/build/outputs/apk/release/app-release.apk#app-release.apk" \
+            "latest.json#latest.json" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Student Attendance v${VERSION_NAME}" \
+            --notes-file release-notes.md \
+            --latest
+          echo "Published release $TAG."
+          echo "Manifest: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json"

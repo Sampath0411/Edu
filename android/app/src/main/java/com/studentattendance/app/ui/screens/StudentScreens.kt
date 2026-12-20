@@ -57,6 +57,7 @@ import com.studentattendance.app.data.MyAttendance
 import com.studentattendance.app.data.NotificationItem
 import com.studentattendance.app.data.StudentDisputeRow
 import com.studentattendance.app.data.Subject
+import com.studentattendance.app.data.SubjectAttendance
 import com.studentattendance.app.data.TimetableSlot
 import com.studentattendance.app.ui.AppUiState
 import com.studentattendance.app.ui.AppViewModel
@@ -494,7 +495,7 @@ fun StudentHomeScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit)
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        att.subjects.forEach { subject ->
+                        orderedSubjects(att.subjects).forEach { subject ->
                             val percent = attendancePercentRounded(subject.attended, subject.total)
                             val st = riskState(subject.attended, subject.total, thresholds)
                             val sub = summarise(subject.attended, subject.total, thresholds)
@@ -614,6 +615,17 @@ private fun TodaySlotRow(slot: TimetableSlot, subject: Subject?, session: ClassS
 // Student Attendance
 // ---------------------------------------------------------------------------
 
+/**
+ * Subjects that actually have held classes come first (busiest first), so the
+ * subjects a student cares about are not pushed below untouched ones.
+ */
+internal fun orderedSubjects(list: List<SubjectAttendance>): List<SubjectAttendance> =
+    list.sortedWith(
+        compareByDescending<SubjectAttendance> { it.total > 0 }
+            .thenByDescending { it.total }
+            .thenBy { it.code },
+    )
+
 @Composable
 fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
     val c = AppTheme.colors
@@ -677,7 +689,7 @@ fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    att.subjects.forEach { subject ->
+                    orderedSubjects(att.subjects).forEach { subject ->
                         val percent = attendancePercentRounded(subject.attended, subject.total)
                         val st = riskState(subject.attended, subject.total, thresholds)
                         val info = summarise(subject.attended, subject.total, thresholds)

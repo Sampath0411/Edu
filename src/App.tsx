@@ -318,6 +318,11 @@ function AppRoutes() {
 }
 
 export default function App() {
+  // Fade out the inline startup splash from index.html once React has mounted.
+  useEffect(() => {
+    window.__appReady?.();
+  }, []);
+
   return (
     <>
       <AppRoutes />

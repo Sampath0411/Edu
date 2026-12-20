@@ -19,6 +19,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.studentattendance.app.ui.AppRoot
 import com.studentattendance.app.ui.AppViewModel
 import com.studentattendance.app.ui.theme.StudentAttendanceTheme
+import com.studentattendance.app.update.UpdateManager
+import com.studentattendance.app.update.UpdateScheduler
 
 private fun Context.findActivityOrNull(): FragmentActivity? {
     var current: Context? = this
@@ -36,6 +38,7 @@ class MainActivity : FragmentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        UpdateScheduler.schedule(applicationContext)
         splash.setKeepOnScreenCondition { viewModel.state.value.booting }
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
@@ -48,6 +51,10 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.onAppResumed()
+        // In-app updater: continue a pending install when returning from settings/installer,
+        // and run a throttled (at most every 6 h) background check for a newer release.
+        UpdateManager.onAppResumed(applicationContext)
+        UpdateManager.checkInBackground(applicationContext)
     }
 }
 
