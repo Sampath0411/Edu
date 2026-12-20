@@ -1,3 +1,7 @@
+## What's new in 1.2.2
+
+- **Cleaner bottom navigation** - the floating pill bar now shows the name of the tab you're on next to its icon, while the other tabs stay icon-only. The active tab also widens smoothly as you switch.
+
 ## What's new in 1.2.1
 
 - **In-app update fix for older Android devices** - the updater now reads the APK's signing certificate directly from the downloaded file instead of relying on the system PackageManager, which could not read the app's private cache on Android 10. Installs with v1.2.1 or newer can now download and install future updates in-app.

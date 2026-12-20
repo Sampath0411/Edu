@@ -31,6 +31,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -114,7 +116,7 @@ fun navFor(role: String?): List<NavItem> {
     if (role == "student") {
         return listOf(
             NavItem("home", "Home", "Home", Icons.Rounded.Home),
-            NavItem("attendance", "Attendance", "Attend.", Icons.Rounded.EventAvailable),
+            NavItem("attendance", "Attendance", "Attendance", Icons.Rounded.EventAvailable),
             NavItem("timetable", "Timetable", "Timetable", Icons.Rounded.CalendarMonth),
             NavItem("notifications", "Alerts", "Alerts", Icons.Rounded.Notifications),
             NavItem("settings", "Settings", "Settings", Icons.Rounded.Settings),
@@ -391,21 +393,29 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
                 ) {
                     items.forEach { item ->
                         val active = currentRoute == item.route
-                        Column(
+                        val weight by animateFloatAsState(
+                            targetValue = if (active) 2.1f else 1f,
+                            animationSpec = tween(durationMillis = 220),
+                            label = "navItemWeight",
+                        )
+                        Box(
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(weight)
                                 .clip(RoundedCornerShape(26.dp))
                                 .clickable { go(item.route) }
-                                .padding(vertical = 5.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
+                                .padding(vertical = 4.dp, horizontal = 2.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Box(
+                            Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(if (active) c.accent else Color.Transparent)
-                                    .padding(horizontal = 16.dp, vertical = 5.dp),
-                                contentAlignment = Alignment.Center,
+                                    .padding(
+                                        horizontal = if (active) 11.dp else 15.dp,
+                                        vertical = 7.dp,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
                             ) {
                                 Icon(
                                     item.icon,
@@ -413,17 +423,19 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
                                     tint = if (active) c.accentInk else c.muted,
                                     modifier = Modifier.size(22.dp),
                                 )
+                                if (active) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        item.shortLabel,
+                                        fontFamily = BodyFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.5.sp,
+                                        color = c.accentInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                item.shortLabel,
-                                fontFamily = BodyFont,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 10.5.sp,
-                                color = if (active) c.accent else c.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                     }
                 }

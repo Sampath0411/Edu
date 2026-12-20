@@ -61,7 +61,7 @@ function navFor(role: Role): NavItem[] {
   if (role === 'student') {
     return [
       { to: '/', label: 'Home', shortLabel: 'Home', icon: Home, end: true },
-      { to: '/attendance', label: 'Attendance', shortLabel: 'Attend.', icon: CalendarCheck },
+      { to: '/attendance', label: 'Attendance', shortLabel: 'Attendance', icon: CalendarCheck },
       { to: '/timetable', label: 'Timetable', shortLabel: 'Timetable', icon: CalendarDays },
       { to: '/notifications', label: 'Alerts', shortLabel: 'Alerts', icon: Bell },
       { to: '/settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
@@ -358,36 +358,44 @@ export function AppShell() {
             className="pointer-events-auto mx-auto max-w-md rounded-[2rem] border border-line bg-surface/95 p-1.5 shadow-[0_18px_44px_-16px_rgba(0,0,0,0.45)] backdrop-blur-xl"
           >
             <ul className="flex items-stretch justify-between gap-0.5">
-              {items.map((item) => (
-                <li key={item.to} className="flex-1">
-                  <NavLink
-                    to={item.to}
-                    end={item.end}
-                    className={({ isActive }) =>
-                      cx(
-                        'group relative flex min-h-[3.6rem] flex-col items-center justify-center gap-1 rounded-[1.6rem] px-1 py-1.5 text-[0.6875rem] font-semibold transition-colors',
-                        isActive ? 'text-accent' : 'text-muted hover:text-ink',
-                      )
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        <span
-                          className={cx(
-                            'inline-flex h-8 min-w-12 items-center justify-center rounded-full transition-all duration-200',
-                            isActive ? 'bg-accent text-accent-ink shadow-soft' : 'bg-transparent group-hover:bg-surface-2',
-                          )}
-                        >
-                          <item.icon aria-hidden className="size-[1.15rem]" strokeWidth={isActive ? 2.4 : 2} />
-                        </span>
-                        <span className={cx('truncate text-[0.65rem] leading-none', isActive && 'font-bold')}>
-                          {item.shortLabel}
-                        </span>
-                      </>
+              {items.map((item) => {
+                const active =
+                  item.to === '/'
+                    ? location.pathname === '/'
+                    : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+                return (
+                  <li
+                    key={item.to}
+                    className={cx(
+                      'min-w-0 transition-all duration-200',
+                      active ? 'flex-[2.1]' : 'flex-1',
                     )}
-                  </NavLink>
-                </li>
-              ))}
+                  >
+                    <NavLink
+                      to={item.to}
+                      end={item.end}
+                      aria-label={item.label}
+                      className="flex min-h-[3.6rem] items-center justify-center rounded-[1.6rem] px-1 py-1.5"
+                    >
+                      <span
+                        className={cx(
+                          'inline-flex h-8 items-center justify-center gap-1.5 rounded-full transition-all duration-200',
+                          active
+                            ? 'bg-accent px-3 text-accent-ink shadow-soft'
+                            : 'min-w-12 bg-transparent text-muted hover:bg-surface-2 hover:text-ink',
+                        )}
+                      >
+                        <item.icon aria-hidden className="size-[1.15rem] shrink-0" strokeWidth={active ? 2.4 : 2} />
+                        {active ? (
+                          <span className="truncate text-[0.65rem] font-bold leading-none">
+                            {item.shortLabel}
+                          </span>
+                        ) : null}
+                      </span>
+                    </NavLink>
+                  </li>
+                );
+              })}
             </ul>
           </nav>
         </div>
