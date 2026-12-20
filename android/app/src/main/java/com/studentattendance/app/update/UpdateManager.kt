@@ -596,28 +596,64 @@ object UpdateManager {
     private fun installedSignerDigests(context: Context): Set<String> {
         val pm = context.packageManager
         return try {
-            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                val modern = signerDigests(info, includeHistory = true)
+                if (modern.isNotEmpty()) return modern
             }
-            signerDigests(info, includeHistory = true)
+            @Suppress("DEPRECATION")
+            val legacy = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            legacySignerDigests(legacy)
         } catch (_: Throwable) {
             emptySet()
         }
     }
 
     private fun archiveSignerDigests(context: Context, apkPath: String): Set<String> {
+        // Read the signing certificate straight from the APK's signing block. This works
+        // even when PackageManager cannot access the app-private cache path (seen on
+        // some Android 10 devices).
+        val fromBlock = ApkSigningCertificates.certificateDigests(File(apkPath))
+        if (fromBlock.isNotEmpty()) return fromBlock
+
+        val direct = archiveSignerDigestsAt(context, apkPath)
+        if (direct.isNotEmpty()) return direct
+
+        // Last resort: copy to the app's external cache, which system_server can read.
+        val source = File(apkPath)
+        if (!source.isFile) return emptySet()
+        var copy: File? = null
+        return try {
+            val dir = (context.externalCacheDir ?: context.cacheDir).apply { mkdirs() }
+            val target = File(dir, "verify-${source.name}")
+            copy = target
+            source.inputStream().use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+            archiveSignerDigestsAt(context, target.absolutePath)
+        } catch (_: Throwable) {
+            emptySet()
+        } finally {
+            try {
+                copy?.delete()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun archiveSignerDigestsAt(context: Context, apkPath: String): Set<String> {
         val pm = context.packageManager
         return try {
-            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNING_CERTIFICATES)
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNATURES)
-            } ?: return emptySet()
-            signerDigests(info, includeHistory = false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val modernInfo = pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNING_CERTIFICATES)
+                if (modernInfo != null) {
+                    val modern = signerDigests(modernInfo, includeHistory = false)
+                    if (modern.isNotEmpty()) return modern
+                }
+            }
+            @Suppress("DEPRECATION")
+            val legacyInfo = pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNATURES)
+            if (legacyInfo != null) legacySignerDigests(legacyInfo) else emptySet()
         } catch (_: Throwable) {
             emptySet()
         }
@@ -636,9 +672,13 @@ object UpdateManager {
                 for (signature in signers) {
                     digests.add(UpdateFormat.sha256Hex(signature.toByteArray()))
                 }
-                if (digests.isNotEmpty()) return digests
             }
         }
+        return digests
+    }
+
+    private fun legacySignerDigests(info: PackageInfo): Set<String> {
+        val digests = LinkedHashSet<String>()
         @Suppress("DEPRECATION")
         val legacy: Array<Signature> = info.signatures ?: emptyArray()
         for (signature in legacy) {

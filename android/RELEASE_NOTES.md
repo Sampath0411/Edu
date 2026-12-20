@@ -1,8 +1,13 @@
+## What's new in 1.2.1
+
+- **In-app update fix for older Android devices** - the updater now reads the APK's signing certificate directly from the downloaded file instead of relying on the system PackageManager, which could not read the app's private cache on Android 10. Installs with v1.2.1 or newer can now download and install future updates in-app.
+- **One-time manual install from v1.1.0** - v1.1.0 itself still has the old verification step, so if "Check for updates" there reports "Could not verify who signed this update", install this release once from the GitHub release page; later updates will work in-app.
+
 ## What's new in 1.2.0
 
-- **CR/LR student management** — class representatives can add students (register numbers `325506402001`–`325506402600`), move students between sections, and remove students from their section.
-- **Personal student QR code** — each student's profile/settings now shows their own QR code encoding their register number, on web and Android.
-- **Fingerprint sign-in prompt** — the home screen only shows the fingerprint setup prompt while quick sign-in is off; it disappears once enabled.
-- **New bottom navigation** — a curved, floating pill-shaped navigation bar with rounded icons.
-- **Home-screen widgets** — overall attendance and today's timetable widgets on Android, refreshed in the background.
-- **Sync, polish and CI** — automatic web deploys to Cloudflare Pages when credentials are configured, database tests in CI, and general reliability improvements.
+- **CR/LR student management** - class representatives can add students (register numbers `325506402001`-`325506402600`), move students between sections, and remove students from their section.
+- **Personal student QR code** - each student's profile/settings now shows their own QR code encoding their register number, on web and Android.
+- **Fingerprint sign-in prompt** - the home screen only shows the fingerprint setup prompt while quick sign-in is off; it disappears once enabled.
+- **New bottom navigation** - a curved, floating pill-shaped navigation bar with rounded icons.
+- **Home-screen widgets** - overall attendance and today's timetable widgets on Android, refreshed in the background.
+- **Sync, polish and CI** - automatic web deploys to Cloudflare Pages when credentials are configured, database tests in CI, and general reliability improvements.

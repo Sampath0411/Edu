@@ -33,8 +33,8 @@ android {
         // Single source of truth for the app version. Bump both lines with:
         //   node scripts/release/bump-version.mjs <versionName> <versionCode>
         // The Android release workflow reads these values to build latest.json.
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
         buildConfigField("String", "SUPABASE_URL", "\"https://laeiwkwntxxfeysgsppw.supabase.co\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"sb_publishable_0oih_lICPYIjfX1tHTULaw_5nlx7-xr\"")
     }
