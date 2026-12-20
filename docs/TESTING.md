@@ -117,7 +117,7 @@ Not covered by automated tests: pixel-level UI, biometric/install dialogs, real 
 | Folder | Contents |
 | --- | --- |
 | `docs/screenshots/web/` | 23 full-page web screenshots produced by `npm run test:e2e` (login light/dark, student/CR/admin routes, notifications, settings) |
-| `docs/screenshots/android/` | 48 Android emulator screenshots (login, mark flows, section, reports, admin tabs, dark theme, splash, updates) |
+| `docs/screenshots/android/` | 51 Android emulator screenshots (login, mark flows, section, reports, admin tabs, dark theme, splash, updates, floating pill navigation, CR student management and the student QR card) |
 | `docs/screenshots/android-phone-legacy/` | 10 historical phone screenshots kept for reference (older UI) |
 
 ## CI and release automation
