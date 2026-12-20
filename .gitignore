@@ -28,3 +28,4 @@ Thumbs.db
 android/app/keystore/
 *.jks
 *.keystore
+android/.kotlin/

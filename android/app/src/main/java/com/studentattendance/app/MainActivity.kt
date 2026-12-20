@@ -55,6 +55,7 @@ class MainActivity : FragmentActivity() {
         // and run a throttled (at most every 6 h) background check for a newer release.
         UpdateManager.onAppResumed(applicationContext)
         UpdateManager.checkInBackground(applicationContext)
+        com.studentattendance.app.widgets.WidgetScheduler.refreshIfWidgets(applicationContext)
     }
 }
 

@@ -20,6 +20,9 @@ import com.studentattendance.app.util.friendlyAuthError
 import com.studentattendance.app.util.loginEmail
 import com.studentattendance.app.util.normalizeRegNo
 import com.studentattendance.app.util.validateNewPassword
+import com.studentattendance.app.widgets.WidgetDataStore
+import com.studentattendance.app.widgets.WidgetScheduler
+import com.studentattendance.app.widgets.WidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -96,6 +99,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.update { it.copy(booting = true, bootError = null) }
             if (!store.hasStoredSession) {
+                clearWidgetCache()
                 _state.update { it.copy(booting = false, quickLogin = store.readQuickLogin()) }
                 return@launch
             }
@@ -178,6 +182,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         refreshUnreadCount()
+        try {
+            WidgetScheduler.refreshIfWidgets(getApplication())
+        } catch (_: Throwable) {
+        }
     }
 
     // --- Session jobs ------------------------------------------------------
@@ -269,6 +277,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             store.sessionReplacedFlag = true
             store.clearSession()
             withContext(Dispatchers.IO) { container.service.signOutLocal() }
+            clearWidgetCache()
             _state.value = AppUiState(
                 booting = false,
                 theme = store.themePreference,
@@ -572,6 +581,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             container.service.signOutLocal()
         }
         store.clearSession()
+        clearWidgetCache()
         deviceSignalSentFor = null
         _state.value = AppUiState(
             booting = false,
@@ -603,6 +613,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 api.fetchNotifications().count { it.readAt == null }
             }
             _state.update { it.copy(unreadCount = count) }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun clearWidgetCache() {
+        try {
+            val context = getApplication<Application>()
+            WidgetDataStore.clear(context)
+            WidgetUpdater.updateAll(context)
         } catch (_: Throwable) {
         }
     }

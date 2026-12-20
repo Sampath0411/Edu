@@ -14,11 +14,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Mail
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -30,17 +36,28 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.studentattendance.app.data.AttendanceApi
 import com.studentattendance.app.data.OverviewStudent
+import com.studentattendance.app.data.Section
 import com.studentattendance.app.data.StudentDisputeRow
 import com.studentattendance.app.ui.AppUiState
 import com.studentattendance.app.ui.AppViewModel
+import com.studentattendance.app.ui.components.AlertDialogStyled
 import com.studentattendance.app.ui.components.AppButton
 import com.studentattendance.app.ui.components.AppCard
+import com.studentattendance.app.ui.components.AppIconButton
 import com.studentattendance.app.ui.components.AppInput
+import com.studentattendance.app.ui.components.AppSelect
 import com.studentattendance.app.ui.components.Async
 import com.studentattendance.app.ui.components.Badge
 import com.studentattendance.app.ui.components.ButtonSize
@@ -49,11 +66,14 @@ import com.studentattendance.app.ui.components.ConfirmDialog
 import com.studentattendance.app.ui.components.DividerLine
 import com.studentattendance.app.ui.components.EmptyState
 import com.studentattendance.app.ui.components.ErrorState
+import com.studentattendance.app.ui.components.Field
 import com.studentattendance.app.ui.components.LoadingCards
+import com.studentattendance.app.ui.components.Notice
 import com.studentattendance.app.ui.components.RiskPill
 import com.studentattendance.app.ui.components.SectionTitle
 import com.studentattendance.app.ui.components.SegmentedControl
 import com.studentattendance.app.ui.components.SegmentOption
+import com.studentattendance.app.ui.components.SelectOption
 import com.studentattendance.app.ui.components.StatBlock
 import com.studentattendance.app.ui.components.useAsync
 import com.studentattendance.app.ui.theme.AppTheme
@@ -62,10 +82,24 @@ import com.studentattendance.app.util.RiskState
 import com.studentattendance.app.util.Thresholds
 import com.studentattendance.app.util.attendancePercentRounded
 import com.studentattendance.app.util.errorMessage
+import com.studentattendance.app.util.normalizeEmail
+import com.studentattendance.app.util.normalizeName
+import com.studentattendance.app.util.normalizeRegNo
 import com.studentattendance.app.util.riskState
 import com.studentattendance.app.util.timeAgo
+import com.studentattendance.app.util.validateEmail
+import com.studentattendance.app.util.validateImportRow
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+private const val BATCH_REG_NO_HINT = "325506402001–325506402600"
+
+private fun isAllowedBatchRegNo(input: String): Boolean {
+    val regNo = normalizeRegNo(input)
+    if (!Regex("^325506402\\d{3}$").matches(regNo)) return false
+    val serial = regNo.substring(9).toIntOrNull() ?: return false
+    return serial in 1..600
+}
 
 private data class OverviewRow(
     val student: OverviewStudent,
@@ -92,12 +126,115 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
             null
         }
     }
+    val sectionsHandle = useAsync("section-all-list", state.dataVersion) {
+        try {
+            vm.api.fetchSections()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+    val context = LocalContext.current
 
     var filter by remember { mutableStateOf("all") }
     var search by remember { mutableStateOf("") }
     var showEarlier by remember { mutableStateOf(false) }
     var decision by remember { mutableStateOf<Pair<StudentDisputeRow, Boolean>?>(null) }
     var resolving by remember { mutableStateOf(false) }
+
+    // Roster management: add, move and remove students.
+    var addOpen by remember { mutableStateOf(false) }
+    var addRegNo by remember { mutableStateOf("") }
+    var addFullName by remember { mutableStateOf("") }
+    var addEmail by remember { mutableStateOf("") }
+    var addError by remember { mutableStateOf<String?>(null) }
+    var addBusy by remember { mutableStateOf(false) }
+    var addedRegNo by remember { mutableStateOf<String?>(null) }
+    var addedName by remember { mutableStateOf("") }
+    var addedPassword by remember { mutableStateOf("") }
+    var manageStudent by remember { mutableStateOf<OverviewStudent?>(null) }
+    var moveTarget by remember { mutableStateOf("") }
+    var moveBusy by remember { mutableStateOf(false) }
+    var removeStudent by remember { mutableStateOf<OverviewStudent?>(null) }
+    var removeBusy by remember { mutableStateOf(false) }
+
+    fun openAddStudent() {
+        addRegNo = ""
+        addFullName = ""
+        addEmail = ""
+        addError = null
+        addOpen = true
+    }
+
+    fun submitAddStudent() {
+        if (addBusy) return
+        val regNo = normalizeRegNo(addRegNo)
+        val fullName = normalizeName(addFullName)
+        val email = normalizeEmail(addEmail)
+        val problem = when {
+            regNo.isEmpty() -> "Enter the student's register number."
+            !isAllowedBatchRegNo(regNo) -> "Use a register number between $BATCH_REG_NO_HINT."
+            else -> validateImportRow(regNo, fullName, email) ?: validateEmail(email)
+        }
+        if (problem != null) {
+            addError = problem
+            return
+        }
+        addBusy = true
+        addError = null
+        scope.launch {
+            try {
+                val result = vm.api.repAddStudent(regNo, fullName, email.ifBlank { null })
+                addOpen = false
+                addedRegNo = result.student.regNo
+                addedName = result.student.fullName
+                addedPassword = result.tempPassword
+                vm.toast("${result.student.fullName} was added to your section.")
+                vm.bumpDataVersion()
+            } catch (e: Throwable) {
+                addError = errorMessage(e, "Could not add the student.")
+            } finally {
+                addBusy = false
+            }
+        }
+    }
+
+    fun moveStudent(student: OverviewStudent) {
+        if (moveBusy || moveTarget.isBlank()) return
+        moveBusy = true
+        scope.launch {
+            try {
+                vm.api.repMoveStudent(student.studentId, moveTarget)
+                val targetName = (sectionsHandle.dataOrNull ?: emptyList()).firstOrNull { it.id == moveTarget }?.name ?: "the new section"
+                vm.toast("${student.fullName} was moved to $targetName.")
+                manageStudent = null
+                moveTarget = ""
+                vm.bumpDataVersion()
+            } catch (e: Throwable) {
+                vm.toast(errorMessage(e, "Could not move the student."))
+            } finally {
+                moveBusy = false
+            }
+        }
+    }
+
+    fun removeStudentNow() {
+        val student = removeStudent ?: return
+        if (removeBusy) return
+        removeBusy = true
+        scope.launch {
+            try {
+                vm.api.repRemoveStudent(student.studentId)
+                vm.toast("${student.fullName} was removed from your section.")
+                removeStudent = null
+                manageStudent = null
+                vm.bumpDataVersion()
+            } catch (e: Throwable) {
+                vm.toast(errorMessage(e, "Could not remove the student."))
+            } finally {
+                removeBusy = false
+            }
+        }
+    }
 
     val overview = overviewHandle.dataOrNull
     val dangerThreshold = (overview?.threshold ?: state.settings.attendanceThreshold).toDouble()
@@ -294,7 +431,18 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
     Spacer(Modifier.height(24.dp))
 
     // Roster
-    SectionTitle(title = "Students", subtitle = "Overall attendance across every held class.")
+    SectionTitle(
+        title = "Students",
+        subtitle = "Add students in the $BATCH_REG_NO_HINT range, move them between sections, or remove them.",
+        action = {
+            AppButton(
+                text = "Add student",
+                onClick = { openAddStudent() },
+                icon = Icons.Outlined.PersonAdd,
+                size = ButtonSize.SM,
+            )
+        },
+    )
     when {
         overviewHandle.state is Async.Loading -> LoadingCards(1)
         overviewHandle.state is Async.Failure -> Unit
@@ -324,7 +472,7 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                         icon = Icons.Outlined.Person,
                         title = if (students.isEmpty()) "No students yet" else "No students match",
                         description = if (students.isEmpty()) {
-                            "Once the admin imports students into your section, they will appear here."
+                            "Tap Add student to enrol someone in your section, or ask the admin to import students."
                         } else {
                             "Try a different filter or clear the search."
                         },
@@ -372,6 +520,14 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                                 } else {
                                     RiskPill(state = row.state, percent = row.percent, small = true)
                                 }
+                                AppIconButton(
+                                    icon = Icons.Outlined.MoreVert,
+                                    contentDescription = "Manage ${student.fullName}",
+                                    onClick = {
+                                        moveTarget = ""
+                                        manageStudent = student
+                                    },
+                                )
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -498,6 +654,202 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
             }
         }
     }
+
+    // --- Add student dialog -------------------------------------------------
+    if (addOpen) {
+        AlertDialogStyled(
+            title = "Add a student",
+            description = "Create an account for a student in your section. They will be asked to choose a new password on first sign-in.",
+            onDismiss = { if (!addBusy) addOpen = false },
+            content = {
+                Field(
+                    label = "Register number",
+                    hint = "Must be between $BATCH_REG_NO_HINT (12 digits).",
+                ) {
+                    AppInput(
+                        value = addRegNo,
+                        onValueChange = { addRegNo = it.uppercase(Locale.US).take(12) },
+                        placeholder = "325506402001",
+                        enabled = !addBusy,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Field(label = "Full name") {
+                    AppInput(
+                        value = addFullName,
+                        onValueChange = { addFullName = it },
+                        placeholder = "Student's full name",
+                        enabled = !addBusy,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Field(label = "Contact email", hint = "Optional. Used for important fallback alerts.") {
+                    AppInput(
+                        value = addEmail,
+                        onValueChange = { addEmail = it },
+                        placeholder = "name@example.com",
+                        enabled = !addBusy,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    )
+                }
+                if (addError != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Notice(addError ?: "", tone = "danger")
+                }
+            },
+            footer = {
+                AppButton(
+                    text = "Cancel",
+                    onClick = { if (!addBusy) addOpen = false },
+                    variant = ButtonVariant.GHOST,
+                    enabled = !addBusy,
+                )
+                Spacer(Modifier.width(8.dp))
+                AppButton(
+                    text = "Add student",
+                    onClick = { submitAddStudent() },
+                    icon = Icons.Outlined.PersonAdd,
+                    loading = addBusy,
+                )
+            },
+        )
+    }
+
+    // --- Temporary credentials after adding a student ----------------------
+    if (addedRegNo != null) {
+        AlertDialogStyled(
+            title = "Student added",
+            description = "Share these temporary credentials with the student. They must change the password at first sign-in.",
+            onDismiss = { addedRegNo = null },
+            content = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(c.surface2, RoundedCornerShape(14.dp))
+                        .padding(14.dp),
+                ) {
+                    Text(addedName, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                    Text(addedRegNo ?: "", fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("Temporary password", fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = c.muted)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(c.surface, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        addedPassword,
+                        fontFamily = BodyFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        color = c.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AppIconButton(
+                        icon = Icons.Outlined.ContentCopy,
+                        contentDescription = "Copy password",
+                        onClick = {
+                            val manager = context.getSystemService(android.content.ClipboardManager::class.java)
+                            manager?.setPrimaryClip(android.content.ClipData.newPlainText("Temporary password", addedPassword))
+                            vm.toast("Temporary password copied.")
+                        },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Notice("This password is shown only once. If it is lost, ask the admin to reset the student's password.", tone = "neutral")
+            },
+            footer = {
+                AppButton(text = "Done", onClick = { addedRegNo = null })
+            },
+        )
+    }
+
+    // --- Manage one student: move or remove --------------------------------
+    val managed = manageStudent
+    if (managed != null) {
+        val otherSections = (sectionsHandle.dataOrNull ?: emptyList()).filter { it.id != sectionId }
+        AlertDialogStyled(
+            title = managed.fullName,
+            description = "${managed.regNo} · currently in your section",
+            onDismiss = { if (!moveBusy && !removeBusy) manageStudent = null },
+            content = {
+                Field(label = "Move to another section", hint = "Their attendance history stays with them.") {
+                    AppSelect(
+                        selected = moveTarget,
+                        options = if (otherSections.isEmpty()) {
+                            emptyList()
+                        } else {
+                            otherSections.map { SelectOption(it.id, "${it.name} · Year ${it.year} · ${it.department}") }
+                        },
+                        onSelect = { moveTarget = it },
+                        placeholder = if (otherSections.isEmpty()) "No other sections available" else "Choose a section…",
+                        enabled = otherSections.isNotEmpty() && !moveBusy,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                AppButton(
+                    text = "Move student",
+                    onClick = { moveStudent(managed) },
+                    icon = Icons.Outlined.SwapHoriz,
+                    enabled = moveTarget.isNotBlank() && !moveBusy && !removeBusy,
+                    loading = moveBusy,
+                    fullWidth = true,
+                )
+                Spacer(Modifier.height(18.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(c.dangerSoft.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                        .padding(14.dp),
+                ) {
+                    Text("Remove from section", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Deletes this student's account and attendance history. Use this only when the student has left the class or was added by mistake.",
+                        fontFamily = BodyFont,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = c.muted,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    AppButton(
+                        text = "Remove student",
+                        onClick = { removeStudent = managed },
+                        variant = ButtonVariant.DANGER,
+                        size = ButtonSize.SM,
+                        icon = Icons.Outlined.Delete,
+                        enabled = !moveBusy && !removeBusy,
+                    )
+                }
+            },
+            footer = {
+                AppButton(
+                    text = "Close",
+                    onClick = { manageStudent = null },
+                    variant = ButtonVariant.GHOST,
+                    enabled = !moveBusy && !removeBusy,
+                )
+            },
+        )
+    }
+
+    val removing = removeStudent
+    ConfirmDialog(
+        open = removing != null,
+        title = "Remove ${removing?.fullName ?: "student"}?",
+        description = "This permanently deletes the student's account, login and attendance history. This cannot be undone.",
+        confirmLabel = "Remove student",
+        onConfirm = { removeStudentNow() },
+        onDismiss = { if (!removeBusy) removeStudent = null },
+        tone = "danger",
+        loading = removeBusy,
+    )
 }
 
 private fun formatThreshold(value: Double): String =

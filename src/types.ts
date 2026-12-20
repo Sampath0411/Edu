@@ -105,6 +105,33 @@ export interface RepNoticeResult {
   created_at: string;
 }
 
+export interface RepAddedStudent {
+  profile_id: string;
+  reg_no: string;
+  full_name: string;
+  contact_email: string | null;
+  section_id: string;
+}
+
+export interface RepAddStudentResult {
+  student: RepAddedStudent;
+  temp_password: string;
+}
+
+export interface RepRemoveStudentResult {
+  profile_id: string;
+  reg_no: string;
+  full_name: string;
+  removed: boolean;
+}
+
+export interface RepMoveStudentResult {
+  student_id: string;
+  from_section_id: string | null;
+  to_section_id: string;
+  effective_on: string;
+}
+
 export interface ClassSession {
   id: string;
   section_id: string;

@@ -20,7 +20,9 @@ Students sign in with a register number, see their attendance against the 75% / 
 - **One notification per crossing** - safe → warning → danger emits one in-app notification per downward crossing; recovery resets silently. Delivered in-app, then Web Push, then email fallback (Resend) via `notify-dispatch`.
 - **Attendance marking** - timetable slots or extra/substitute classes, bulk present default, per-student present/absent/OD/medical, edit reasons, cancel/holiday/reopen with audit trail, and an offline queue on both web (IndexedDB) and Android (Room).
 - **Disputes** - students dispute a record; their section CR/LR approves or rejects with a notification back.
-- **CR/LR section tools** - manage the section's subjects, weekly timetable periods and notices (notices fan out to every current student in the section).
+- **CR/LR section tools** - manage the section's subjects, weekly timetable periods and notices (notices fan out to every current student in the section). CR/LRs can also add students to their own section (register numbers must be in `325506402001`–`325506402600`), move students between sections, and remove students from their section.
+- **Personal student QR** - every student has a QR code in Settings/profile encoding `student-attendance:student:<reg_no>`, shown on web and generated natively on Android.
+- **Fingerprint prompt** - the home screen asks to turn on fingerprint / quick sign-in only while quick sign-in is off; it disappears once enabled.
 - **Reports** - per-section summary, subject averages, student × subject matrix, date-range presets, Excel (`.xlsx`) and PDF export (web and Android share the same report RPC data).
 - **Admin** - sections, student roster with enrollment history, CSV/XLSX import with preview, CR/LR seat management, thresholds and rules.
 - **Device signal** - FingerprintJS visitor ID is HMAC-hashed server-side and shown only as a short reference for suspicious-activity review; it never auto-blocks.
@@ -36,9 +38,11 @@ The native companion in `android/` is written in Kotlin with Jetpack Compose and
 | UI | Jetpack Compose (Material 3), single-activity `MainActivity` |
 | minSdk | 26 (Android 8.0) |
 | targetSdk / compileSdk | 36 / 36 |
-| Version | `versionName = "1.0.0"`, `versionCode = 1` in `android/app/build.gradle.kts` (single source of truth) |
-| Storage | Encrypted SharedPreferences for the session/quick-sign-in token; Room for the offline attendance queue |
-| Background | WorkManager for periodic alert polling, offline sync and 12-hour update checks |
+| Version | `versionName = "1.2.0"`, `versionCode = 3` in `android/app/build.gradle.kts` (single source of truth) |
+| Storage | Encrypted SharedPreferences for the session/quick-sign-in token; Room for the offline attendance queue; plain SharedPreferences cache for widgets |
+| Background | WorkManager for periodic alert polling, offline sync, widget refresh and 12-hour update checks |
+| Home-screen widgets | Overall attendance widget and today's timetable widget (`com.studentattendance.app.widgets`), refreshed by a connected WorkManager job and on widget updates |
+| Navigation | Floating curved pill bottom navigation with rounded icons |
 
 Screens mirror the web routes: login and forced password change; student home, attendance and timetable; CR/LR mark, section (overview / timetable / notices) and reports; admin (students / import / representatives / rules); notifications and settings. The Android screen packages are documented in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
@@ -145,13 +149,13 @@ Automatic checks run on resume (throttled to at most every 6 hours) and via a 12
 | Check | Command | What runs |
 | --- | --- | --- |
 | Web lint | `npm run lint` | ESLint |
-| Web unit tests | `npm test` | Vitest: 42 tests in 4 files (attendance formulas, helpers, session timer, session guard token parsing) |
+| Web unit tests | `npm test` | Vitest: 47 tests in 5 files (attendance formulas, QR/register-range helpers, session timer, session guard, sync) |
 | Web build | `npm run build` | `tsc --noEmit` + Vite production build + service worker |
-| Database checks | `npm run test:db` | PGlite applies 15 migrations + seed and runs 129 checks |
+| Database checks | `npm run test:db` | PGlite applies 16 migrations + seed and runs 137 checks |
 | E2E smoke | `npm run test:e2e` | Playwright against the live Pages URL using system Edge, 4 read-only role flows, writes screenshots to `docs/screenshots/web/` |
 | Android | `cd android; .\gradlew.bat testDebugUnitTest assembleDebug --console=plain --no-daemon` | 19 JVM tests (`SubjectOrderTest` 3, `UpdateModelsTest` 16) + debug APK |
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the web lint/test/build job and the Android test/assemble job on pushes to `main`, pull requests and manual dispatch. `.github/workflows/android-release.yml` builds and publishes signed releases. `.github/workflows/supabase-keep-alive.yml` calls `public.keep_alive()` daily so a free Supabase project does not pause. See [`docs/TESTING.md`](docs/TESTING.md) for Playwright's DNS-mapping quirk, `E2E_EXPECT_SYNC`, screenshot folders and the Android emulator-only testing policy.
+GitHub Actions runs web + Android checks (`.github/workflows/ci.yml`, including the database suite), signed Android releases (`.github/workflows/android-release.yml`), automatic Cloudflare Pages deploys on web changes (`.github/workflows/web-deploy.yml`, enabled when `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets are set), and the daily Supabase keep-alive (`.github/workflows/supabase-keep-alive.yml`). See [`docs/TESTING.md`](docs/TESTING.md) for Playwright's DNS-mapping quirk, `E2E_EXPECT_SYNC`, screenshot folders and the Android emulator-only testing policy.
 
 ## Project layout
 

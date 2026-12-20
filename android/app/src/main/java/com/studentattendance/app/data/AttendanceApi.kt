@@ -202,6 +202,33 @@ class AttendanceApi(private val api: SupabaseService) {
             put("p_body", JsonPrimitive(body))
         })
 
+    // --- Representatives: student management ------------------------------
+
+    suspend fun repMoveStudent(studentId: String, sectionId: String, effectiveOn: String? = null): MoveStudentResult =
+        rpc("rep_move_student", SupabaseService.buildJsonObject {
+            put("p_student_id", JsonPrimitive(studentId))
+            put("p_section_id", JsonPrimitive(sectionId))
+            put("p_effective_on", jp(effectiveOn))
+        })
+
+    suspend fun repAddStudent(regNo: String, fullName: String, contactEmail: String?): RepAddStudentResult {
+        val payload = SupabaseService.buildJsonObject {
+            put("action", JsonPrimitive("add"))
+            put("reg_no", JsonPrimitive(regNo))
+            put("full_name", JsonPrimitive(fullName))
+            put("contact_email", jp(contactEmail))
+        }
+        return json.decodeFromString(api.edgeRaw("rep-manage-students", payload, null))
+    }
+
+    suspend fun repRemoveStudent(profileId: String): RepRemoveStudentResult {
+        val payload = SupabaseService.buildJsonObject {
+            put("action", JsonPrimitive("remove"))
+            put("profile_id", JsonPrimitive(profileId))
+        }
+        return json.decodeFromString(api.edgeRaw("rep-manage-students", payload, null))
+    }
+
     // --- Edge Functions ----------------------------------------------------
 
     suspend fun importStudents(sectionId: String, rows: List<ImportRowPayload>): ImportResult {

@@ -33,8 +33,8 @@ android {
         // Single source of truth for the app version. Bump both lines with:
         //   node scripts/release/bump-version.mjs <versionName> <versionCode>
         // The Android release workflow reads these values to build latest.json.
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         buildConfigField("String", "SUPABASE_URL", "\"https://laeiwkwntxxfeysgsppw.supabase.co\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"sb_publishable_0oih_lICPYIjfX1tHTULaw_5nlx7-xr\"")
     }
@@ -119,6 +119,7 @@ dependencies {
 
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
 
     implementation("androidx.room:room-runtime:2.7.1")

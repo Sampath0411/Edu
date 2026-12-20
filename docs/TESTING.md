@@ -7,9 +7,9 @@ How each part of the project is verified: web lint/unit/database/E2E checks, And
 | Area | Command (from repo root unless noted) | Notes |
 | --- | --- | --- |
 | Web lint | `npm run lint` | ESLint flat config |
-| Web unit tests | `npm test` | Vitest; 42 tests in 4 files |
+| Web unit tests | `npm test` | Vitest; 47 tests in 5 files |
 | Web build | `npm run build` | `tsc --noEmit` + `vite build` + PWA service worker |
-| Database checks | `npm run test:db` | PGlite applies 15 migrations + seed, runs 129 checks |
+| Database checks | `npm run test:db` | PGlite applies 16 migrations + seed, runs 137 checks |
 | Web E2E smoke | `npm run test:e2e` | Playwright against the live Pages URL with system Edge |
 | Android unit tests + debug build | `cd android; .\gradlew.bat testDebugUnitTest assembleDebug --console=plain --no-daemon` | 19 JVM tests + debug APK |
 | Android release build | `cd android; .\gradlew.bat assembleRelease --console=plain` | Needs signing env vars (below) |
@@ -24,7 +24,7 @@ npm test
 npm run build
 ```
 
-- `npm test` runs Vitest: `src/lib/attendance.test.ts`, `src/lib/sessionTimer.test.ts`, `src/lib/sessionGuard.test.ts`, plus `src/lib/sync.test.ts` (42 tests total).
+- `npm test` runs Vitest: `src/lib/attendance.test.ts`, `src/lib/studentCodes.test.ts`, `src/lib/sessionTimer.test.ts`, `src/lib/sessionGuard.test.ts`, plus `src/lib/sync.test.ts` (47 tests total).
 - `npm run build` type-checks with `tsc --noEmit`, then Vite builds `dist/` and generates the inject-manifest service worker.
 - `npm run preview` serves the production build locally if you need a production bundle for manual checks.
 
@@ -34,9 +34,9 @@ npm run build
 npm run test:db
 ```
 
-`scripts/test-db.mjs` boots an in-process Postgres (PGlite), applies all 15 SQL migrations from `supabase/migrations/` plus `supabase/seed.sql`, and runs 129 assertions covering schema/constraints, RLS isolation per role, attendance formula boundaries, risk-crossing notifications, disputes, CR/LR timetable/notice RPCs, reports, admin RPCs, dispatch helpers, single-device session claim/replace/release/RLS rejection, service-role session helpers and `keep_alive()`.
+`scripts/test-db.mjs` boots an in-process Postgres (PGlite), applies all 16 SQL migrations from `supabase/migrations/` plus `supabase/seed.sql`, and runs 137 assertions covering schema/constraints, RLS isolation per role, attendance formula boundaries, risk-crossing notifications, disputes, CR/LR timetable/notice/student-management RPCs (including the `325506402001`–`325506402600` register range), reports, admin RPCs, dispatch helpers, single-device session claim/replace/release/RLS rejection, service-role session helpers and `keep_alive()`.
 
-Expected tail: `All 129 database checks passed.`
+Expected tail: `All 137 database checks passed.`
 
 > **Supabase access token:** accessing or linking a hosted Supabase project from this repo's tooling requires the Supabase access token environment variable (`SUPABASE_ACCESS_TOKEN`) to be set. Keep it out of committed files. The PGlite suite itself is self-contained and does not need network access when run locally; set `SUPABASE_ACCESS_TOKEN` in your environment (for example a local `.env` or shell profile) whenever your workflow links a hosted project or runs hosted database checks.
 
@@ -105,7 +105,7 @@ cd android
 | Layer | What is covered |
 | --- | --- |
 | Web unit (Vitest, 42) | Attendance formulas/thresholds/boundaries, summary helpers, 3-minute session timer formatting, session-id extraction from tokens, sync policy constants |
-| Database (PGlite, 129) | All 15 migrations and seed; role-by-role RLS, formula parity, risk crossing notifications, disputes, CR/LR timetable + notices, reports, admin RPCs, notification dispatch helpers, single-device session enforcement, `keep_alive()` |
+| Database (PGlite, 137) | All 16 migrations and seed; role-by-role RLS, formula parity, risk crossing notifications, disputes, CR/LR timetable + notices + student moves and register range, reports, admin RPCs, notification dispatch helpers, single-device session enforcement, `keep_alive()` |
 | Web E2E (Playwright, 4) | Read-only live smoke across login, student, CR and admin routes; healthy headings/no error screens; optional 15 s sync check; screenshots |
 | Android unit (JUnit, 19) | Subject ordering logic, update manifest parsing/version/SHA-256 helpers |
 | Android build | `assembleDebug` compiles the full Compose app against SDK 36; `assembleRelease` verifies signing configuration |
@@ -122,7 +122,8 @@ Not covered by automated tests: pixel-level UI, biometric/install dialogs, real 
 
 ## CI and release automation
 
-- `.github/workflows/ci.yml` (push to `main`, pull requests, manual dispatch): **Web** job runs `npm ci`, `npm run lint`, `npm test`, `npm run build`; **Android** job sets up JDK 21 and runs `./gradlew testDebugUnitTest assembleDebug --console=plain --no-daemon`.
+- `.github/workflows/ci.yml` (push to `main`, pull requests, manual dispatch): **Web** job runs `npm ci`, `npm run lint`, `npm test`, `npm run build`, `npm run test:db`; **Android** job sets up JDK 21 and runs `./gradlew testDebugUnitTest assembleDebug --console=plain --no-daemon`.
 - `.github/workflows/android-release.yml`: builds the signed release APK, verifies it with `apksigner`, generates `latest.json`, and publishes a GitHub Release (`android-v<versionName>`). Details in `docs/RELEASE.md`.
+- `.github/workflows/web-deploy.yml`: builds the site and deploys `dist/` to Cloudflare Pages (`student-attendance`) on web changes to `main`; requires `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets and skips with a notice when they are absent.
 - `.github/workflows/supabase-keep-alive.yml`: daily `keep_alive()` RPC call to prevent the free Supabase project from pausing.
 - `npm run test:e2e` is not part of CI; it is run manually/local against the live deployment and relies on the host's installed Edge and the host-resolver mapping described above.

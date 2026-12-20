@@ -65,7 +65,7 @@ Root package `com.studentattendance.app` (`android/app/src/main/java/com/student
 | File | Purpose |
 | --- | --- |
 | `SupabaseService.kt` | OkHttp client for Supabase Auth (password/refresh/logout), PostgREST table queries/RPCs and Edge Function invocation; attaches bearer/anon headers and maps errors to `ApiException`. |
-| `AttendanceApi.kt` | Typed wrappers around every table query, RPC and Edge Function used by the UI (profile, attendance, marking, section tools, reports, admin, notifications, quick login). |
+| `AttendanceApi.kt` | Typed wrappers around every table query, RPC and Edge Function used by the UI (profile, attendance, marking, section tools including CR/LR student add/move/remove, reports, admin, notifications, quick login). |
 | `Models.kt` | Serializable data models shared across the app (profile, sections, reps, subjects, timetable slots, holidays, sessions, attendance rows, reports, notices, imports, notifications). |
 | `SessionStore.kt` | Encrypted SharedPreferences storage for tokens, user identity, quick-sign-in device token, installation id, theme, student deadline and one-time notices, with a non-encrypted fallback if keystore init fails. |
 | `OfflineQueue.kt` | Room database (`pending_marks`) + `OfflineQueue`: enqueues attendance batches saved offline and flushes them sequentially through `save_attendance_batch`. |
@@ -82,7 +82,17 @@ Root package `com.studentattendance.app` (`android/app/src/main/java/com/student
 | --- | --- |
 | `BackgroundWork.kt` | `NotificationPollWorker` (periodic 15-minute alert poll), `OfflineSyncWorker` (one-time connected-network queue flush), `BackgroundScheduler` (unique WorkManager scheduling) and notification channel/posting helpers. |
 
-### `update` — in-app updater
+### `widgets` - home-screen widgets
+
+| File | Responsibility |
+| --- | --- |
+| `WidgetData.kt` | `WidgetSnapshot` / `WidgetTimetableSlot` models, plain SharedPreferences cache (`WidgetDataStore`), `WidgetRefreshWorker` (fetches profile, attendance and timetable when needed and updates every placed widget), `WidgetScheduler` (30-minute connected periodic refresh plus on-demand refresh when widgets exist) and `WidgetUpdater`. |
+| `AttendanceWidgetProvider.kt` | Overall attendance widget: shows percentage, attended/total, target and progress bar from the cached snapshot; taps open the app. |
+| `TimetableWidgetProvider.kt` | Today's timetable widget: lists up to six classes for the current weekday; taps open the app. |
+
+Widget layouts live in `res/layout/widget_attendance.xml` and `widget_timetable.xml`, metadata in `res/xml/widget_*_info.xml`, and both receivers are declared in `AndroidManifest.xml`. The cache is cleared on sign-out.
+
+### `update` - in-app updater
 
 | File | Purpose |
 | --- | --- |
@@ -103,7 +113,7 @@ Root package `com.studentattendance.app` (`android/app/src/main/java/com/student
 
 | File | Purpose |
 | --- | --- |
-| `AppRoot.kt` | Root composable: cold-start splash gate, boot/error screens, auth routing (`LoginScreen`, forced `ChangePasswordScreen`), navigation shell with role-specific bottom items, session timer chip, offline notice, background offline-flush launcher and `UpdateBannerHost`. |
+| `AppRoot.kt` | Root composable: cold-start splash gate, boot/error screens, auth routing (`LoginScreen`, forced `ChangePasswordScreen`), navigation shell with role-specific rounded-icon items in a floating curved pill bottom bar, session timer chip, offline notice, background offline-flush launcher and `UpdateBannerHost`. |
 | `AppUiState.kt` | Immutable `AppUiState` snapshot (session, profile, settings, theme, toasts, sync `dataVersion`, login/quick-login state) + JWT `sessionIdFromToken` decoder. |
 | `AppViewModel.kt` | `AndroidViewModel` owning app state and all actions: boot/session restore, password/quick login, forced password change, sign out, foreground 15 s sync tick, 4 s active-session guard, student 3-minute expiry, profile/settings/unread refresh, theme and toast/notice helpers. |
 | `theme/Theme.kt` | `AppTheme` color tokens (light/dark), typography and Material theme wrapper. |
@@ -157,7 +167,7 @@ Root package `com.studentattendance.app` (`android/app/src/main/java/com/student
 | File | Purpose |
 | --- | --- |
 | `SectionScreen.kt` | Section container with tabs: Overview, Timetable and Notices. |
-| `SectionOverviewTab.kt` | Section overview: student risk rows, session summary, thresholds formatting and overview state. |
+| `SectionOverviewTab.kt` | Section overview: student risk rows, session summary, thresholds formatting, CR/LR roster management (add student in `325506402001`–`325506402600`, move to another section, remove with confirmation) and management dialogs. |
 | `SectionDisputeCard.kt` | Dispute review card with approve/reject actions. |
 | `SectionTimetableTab.kt` | Timetable editor: subject list and weekly period list with add/edit/remove triggers. |
 | `SectionTimetableDialogs.kt` | Subject/slot draft models and subject/slot edit dialogs. |

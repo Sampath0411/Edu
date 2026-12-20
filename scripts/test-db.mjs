@@ -82,6 +82,7 @@ const ID = {
   subA1: '30000000-0000-4000-8000-000000000001',
   subA2: '30000000-0000-4000-8000-000000000002',
   subB1: '30000000-0000-4000-8000-000000000003',
+  sBatch: '20000000-0000-4000-8000-000000000014',
 };
 
 try {
@@ -451,6 +452,52 @@ try {
   const settings = await rpc('admin_update_settings', [75, 80, false, 'Asia/Kolkata']);
   ok('admin updates rules', settings.attendance_threshold === 75 && settings.excused_counts_present === false);
   await rpc('admin_update_settings', [75, 80, true, 'Asia/Kolkata']);
+
+  // --- CR/LR student management: register range and moves --------------------
+  await asPostgres();
+  const rangeChecks = await q(
+    `select private.is_batch_reg_no('325506402001') as first,
+            private.is_batch_reg_no('325506402600') as last,
+            private.is_batch_reg_no('325506402000') as zero,
+            private.is_batch_reg_no('325506402601') as over,
+            private.is_batch_reg_no('23CS001') as legacy`,
+  );
+  ok(
+    'batch register number range is 325506402001–325506402600',
+    rangeChecks[0].first === true &&
+      rangeChecks[0].last === true &&
+      rangeChecks[0].zero === false &&
+      rangeChecks[0].over === false &&
+      rangeChecks[0].legacy === false,
+    JSON.stringify(rangeChecks[0]),
+  );
+  await q(`insert into auth.users (id, email) values ($1, 'batch@test.local') on conflict (id) do nothing`, [ID.sBatch]);
+  await q(`insert into public.profiles (id, reg_no, full_name, role, section_id, must_change_password) values ($1, '325506402001', 'Batch Student', 'student', $2, false)`, [ID.sBatch, ID.sectionA]);
+  await q(`update public.section_enrollments set started_on = current_date - 3 where profile_id = $1`, [ID.sBatch]);
+
+  await become('authenticated', ID.crA);
+  const movedByCr = await rpc('rep_move_student', [ID.sBatch, ID.sectionB, new Date().toISOString().slice(0, 10)]);
+  ok('CR moves a student out of own section', movedByCr.from_section_id === ID.sectionA && movedByCr.to_section_id === ID.sectionB);
+  await asPostgres();
+  const batchEnroll = await q(`select section_id, ended_on from public.section_enrollments where profile_id=$1 order by started_on`, [ID.sBatch]);
+  ok('rep move closes old enrollment and opens the new one', batchEnroll.length === 2 && batchEnroll[0].ended_on !== null && batchEnroll[1].section_id === ID.sectionB);
+  const moveNotice = await one(`select count(*)::int as c from public.notifications where profile_id=$1 and data ->> 'to_section_id' = $2`, [ID.sBatch, ID.sectionB]);
+  ok('moved student is notified of the new section', moveNotice.c === 1);
+
+  await become('authenticated', ID.lrA);
+  const movedByLr = await rpc('rep_move_student', [ID.sBatch, ID.sectionA, null]);
+  ok('LR has equal rights to move a student into own section', movedByLr.to_section_id === ID.sectionA);
+
+  await asPostgres();
+  await q(`update public.profiles set section_id = $2 where id = $1`, [ID.sBatch, ID.sectionB]);
+  await become('authenticated', ID.crA);
+  await deny(`select public.rep_move_student($1, $2, null)`, [ID.sBatch, sectionC.id], /into or out of your own section/i, 'CR cannot move a student between two other sections');
+  await deny(`select public.rep_move_student($1, $2, null)`, [ID.sBatch, ID.sectionB], /already in that section/i, 'CR cannot move a student into their current section');
+
+  await become('authenticated', ID.s1);
+  await deny(`select public.rep_move_student($1, $2, null)`, [ID.sBatch, ID.sectionB], /Only a CR or LR/i, 'student cannot move students');
+  await asPostgres();
+  await q(`delete from public.profiles where id = $1`, [ID.sBatch]);
 
   // --- Auth hook lockout -----------------------------------------------------
   await asPostgres();

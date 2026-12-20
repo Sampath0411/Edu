@@ -8,7 +8,10 @@ import type {
   AttendanceStatus,
   ImportResult,
   MyAttendance,
+  RepAddStudentResult,
+  RepMoveStudentResult,
   RepNoticeResult,
+  RepRemoveStudentResult,
   RepSavedSlot,
   RepSavedSubject,
   SaveBatchResult,
@@ -277,6 +280,33 @@ export function repDeleteTimetableSlot(slotId: string): Promise<{ deleted: boole
 
 export function repSendNotice(title: string, body: string): Promise<RepNoticeResult> {
   return rpc<RepNoticeResult>('rep_send_notice', { p_title: title, p_body: body });
+}
+
+// --- Section representatives: student management ----------------------------
+
+export function repAddStudent(input: { regNo: string; fullName: string; contactEmail?: string | null }): Promise<RepAddStudentResult> {
+  return edge<RepAddStudentResult>('rep-manage-students', {
+    action: 'add',
+    reg_no: input.regNo,
+    full_name: input.fullName,
+    contact_email: input.contactEmail ?? null,
+  });
+}
+
+export function repRemoveStudent(profileId: string): Promise<RepRemoveStudentResult> {
+  return edge<RepRemoveStudentResult>('rep-manage-students', { action: 'remove', profile_id: profileId });
+}
+
+export function repMoveStudent(
+  studentId: string,
+  sectionId: string,
+  effectiveOn?: string | null,
+): Promise<RepMoveStudentResult> {
+  return rpc<RepMoveStudentResult>('rep_move_student', {
+    p_student_id: studentId,
+    p_section_id: sectionId,
+    p_effective_on: effectiveOn ?? null,
+  });
 }
 
 // --- App settings -----------------------------------------------------------

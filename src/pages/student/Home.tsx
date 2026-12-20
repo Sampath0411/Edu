@@ -179,54 +179,32 @@ export default function StudentHomePage() {
         </Link>
       ) : null}
 
-      {/* Fingerprint sign-in status (FingerprintJS quick login) */}
-      {quickState !== 'checking' ? (
+      {/* Fingerprint sign-in prompt: only shown when quick sign-in is not set up yet. */}
+      {quickState === 'off' ? (
         <section aria-label="Fingerprint sign-in">
           <Card className="overflow-hidden">
             <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:gap-5 sm:p-6">
-              <span
-                className={cx(
-                  'inline-flex size-12 shrink-0 items-center justify-center rounded-2xl',
-                  quickState === 'on' ? 'bg-accent-soft text-accent' : 'bg-surface-2 text-muted',
-                )}
-              >
+              <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-2xl bg-surface-2 text-muted">
                 <Fingerprint aria-hidden className="size-6" />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-xl leading-tight font-semibold tracking-tight text-ink">
-                    {quickState === 'on' ? 'Fingerprint sign-in is on' : 'Sign in faster next time'}
-                  </h2>
-                  {quickState === 'on' ? (
-                    <Badge tone="accent" dot>
-                      Ready
-                    </Badge>
-                  ) : null}
-                </div>
+                <h2 className="font-display text-xl leading-tight font-semibold tracking-tight text-ink">
+                  Sign in faster next time
+                </h2>
                 <p className="mt-1 text-sm leading-relaxed text-muted">
-                  {quickState === 'on'
-                    ? `Next time you sign in, just tap "Continue as ${profile?.reg_no}" on the sign-in screen. No password and no Google prompt - this browser's fingerprint is matched to a private device token.`
-                    : `Turn on one-tap fingerprint sign-in for this browser. Next time you just tap "Continue as ${profile?.reg_no ?? ''}" - no password needed.`}
+                  Turn on one-tap fingerprint sign-in for this browser. Next time you just tap &quot;Continue as{' '}
+                  {profile?.reg_no ?? ''}&quot; - no password needed.
                 </p>
               </div>
-              {quickState === 'on' ? (
-                <Link
-                  to="/settings"
-                  className="inline-flex min-h-9 shrink-0 items-center gap-1 self-start rounded-lg px-2 text-sm font-semibold text-accent hover:underline sm:self-center"
-                >
-                  Manage <ArrowRight aria-hidden className="size-4" />
-                </Link>
-              ) : (
-                <Button
-                  type="button"
-                  icon={Fingerprint}
-                  loading={quickBusy}
-                  onClick={() => void handleEnableQuick()}
-                  className="shrink-0 self-start sm:self-center"
-                >
-                  Turn on fingerprint sign-in
-                </Button>
-              )}
+              <Button
+                type="button"
+                icon={Fingerprint}
+                loading={quickBusy}
+                onClick={() => void handleEnableQuick()}
+                className="shrink-0 self-start sm:self-center"
+              >
+                Turn on fingerprint sign-in
+              </Button>
             </div>
             {quickError ? (
               <div className="px-5 pb-5 sm:px-6 sm:pb-6">

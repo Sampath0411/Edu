@@ -185,7 +185,8 @@ fun StudentHomeScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit)
                     Spacer(Modifier.height(16.dp))
                 }
 
-                // Quick sign-in status
+                // Fingerprint sign-in prompt: shown only until quick sign-in is set up.
+                if (!quickOn) {
                 AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 18.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -253,6 +254,7 @@ fun StudentHomeScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit)
                         Spacer(Modifier.height(10.dp))
                         Notice(quickError ?: "", tone = "danger")
                     }
+                }
                 }
 
                 Spacer(Modifier.height(22.dp))

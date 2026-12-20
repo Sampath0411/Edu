@@ -31,21 +31,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.EventAvailable
-import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -111,27 +113,27 @@ data class NavItem(val route: String, val label: String, val shortLabel: String,
 fun navFor(role: String?): List<NavItem> {
     if (role == "student") {
         return listOf(
-            NavItem("home", "Home", "Home", Icons.Outlined.Home),
-            NavItem("attendance", "Attendance", "Attend.", Icons.Outlined.EventAvailable),
-            NavItem("timetable", "Timetable", "Timetable", Icons.Outlined.CalendarMonth),
-            NavItem("notifications", "Alerts", "Alerts", Icons.Outlined.Notifications),
-            NavItem("settings", "Settings", "Settings", Icons.Outlined.Settings),
+            NavItem("home", "Home", "Home", Icons.Rounded.Home),
+            NavItem("attendance", "Attendance", "Attend.", Icons.Rounded.EventAvailable),
+            NavItem("timetable", "Timetable", "Timetable", Icons.Rounded.CalendarMonth),
+            NavItem("notifications", "Alerts", "Alerts", Icons.Rounded.Notifications),
+            NavItem("settings", "Settings", "Settings", Icons.Rounded.Settings),
         )
     }
     if (role == "cr" || role == "lr") {
         return listOf(
-            NavItem("mark", "Mark attendance", "Mark", Icons.Outlined.Edit),
-            NavItem("section", "My section", "Section", Icons.Outlined.Groups),
-            NavItem("reports", "Reports", "Reports", Icons.Outlined.BarChart),
-            NavItem("notifications", "Alerts", "Alerts", Icons.Outlined.Notifications),
-            NavItem("settings", "Settings", "Settings", Icons.Outlined.Settings),
+            NavItem("mark", "Mark attendance", "Mark", Icons.Rounded.Edit),
+            NavItem("section", "My section", "Section", Icons.Rounded.Groups),
+            NavItem("reports", "Reports", "Reports", Icons.Rounded.BarChart),
+            NavItem("notifications", "Alerts", "Alerts", Icons.Rounded.Notifications),
+            NavItem("settings", "Settings", "Settings", Icons.Rounded.Settings),
         )
     }
     return listOf(
-        NavItem("admin", "Admin", "Admin", Icons.Outlined.AdminPanelSettings),
-        NavItem("reports", "Reports", "Reports", Icons.Outlined.BarChart),
-        NavItem("notifications", "Alerts", "Alerts", Icons.Outlined.Notifications),
-        NavItem("settings", "Settings", "Settings", Icons.Outlined.Settings),
+        NavItem("admin", "Admin", "Admin", Icons.Rounded.AdminPanelSettings),
+        NavItem("reports", "Reports", "Reports", Icons.Rounded.BarChart),
+        NavItem("notifications", "Alerts", "Alerts", Icons.Rounded.Notifications),
+        NavItem("settings", "Settings", "Settings", Icons.Rounded.Settings),
     )
 }
 
@@ -225,7 +227,7 @@ fun SessionTimerChip(deadline: Long?) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Outlined.Timer,
+            Icons.Rounded.Timer,
             contentDescription = null,
             tint = if (urgent) c.danger else c.ink2,
             modifier = Modifier.size(14.dp),
@@ -317,13 +319,13 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SessionTimerChip(state.sessionDeadline)
                 AppIconButton(
-                    icon = Icons.Outlined.Notifications,
+                    icon = Icons.Rounded.Notifications,
                     contentDescription = if (state.unreadCount > 0) "Alerts, ${state.unreadCount} unread" else "Alerts",
                     onClick = { go("notifications") },
                     badge = if (state.unreadCount > 0) (if (state.unreadCount > 9) "9+" else state.unreadCount.toString()) else null,
                 )
                 AppIconButton(
-                    icon = if (state.theme == "dark") Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                    icon = if (state.theme == "dark") Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                     contentDescription = if (state.theme == "dark") "Switch to light theme" else "Switch to dark theme",
                     onClick = { vm.setTheme(if (state.theme == "dark") "light" else "dark") },
                 )
@@ -335,7 +337,7 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Outlined.WifiOff, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "You're offline. Saved attendance will sync when you're back online.",
@@ -364,54 +366,67 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
             }
         }
 
-        // Bottom navigation
-        Row(
+        // Floating curved pill bottom navigation
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(c.surface)
-                .border(1.dp, c.line)
+                .background(Color.Transparent)
                 .navigationBarsPadding()
-                .height(66.dp)
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            items.forEach { item ->
-                val active = currentRoute == item.route
-                Column(
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(32.dp),
+                color = c.surface,
+                border = BorderStroke(1.dp, c.line),
+                shadowElevation = 10.dp,
+            ) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { go(item.route) }
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (active) c.accentSoft else Color.Transparent)
-                            .padding(horizontal = 14.dp, vertical = 3.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            item.icon,
-                            contentDescription = item.label,
-                            tint = if (active) c.accent else c.muted,
-                            modifier = Modifier.size(21.dp),
-                        )
+                    items.forEach { item ->
+                        val active = currentRoute == item.route
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(26.dp))
+                                .clickable { go(item.route) }
+                                .padding(vertical = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (active) c.accent else Color.Transparent)
+                                    .padding(horizontal = 16.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    item.icon,
+                                    contentDescription = item.label,
+                                    tint = if (active) c.accentInk else c.muted,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                item.shortLabel,
+                                fontFamily = BodyFont,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 10.5.sp,
+                                color = if (active) c.accent else c.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        item.shortLabel,
-                        fontFamily = BodyFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.sp,
-                        color = if (active) c.accent else c.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
-                // clickable area overlay handled by making the whole column clickable
             }
         }
     }

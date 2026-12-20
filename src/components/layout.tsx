@@ -347,41 +347,50 @@ export function AppShell() {
           </div>
         ) : null}
 
-        <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 pt-4 pb-28 sm:px-6 lg:px-8 lg:pt-6 lg:pb-12">
+        <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 pt-4 pb-36 sm:px-6 lg:px-8 lg:pt-6 lg:pb-12">
           <Outlet />
         </main>
 
-        {/* Mobile bottom navigation */}
-        <nav
-          aria-label="Primary"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
-        >
-          <ul className="mx-auto flex max-w-xl items-stretch justify-around px-1">
-            {items.map((item) => (
-              <li key={item.to} className="flex-1">
-                <NavLink
-                  to={item.to}
-                  end={item.end}
-                  className={({ isActive }) =>
-                    cx(
-                      'relative flex min-h-16 flex-col items-center justify-center gap-0.5 px-1 text-[0.6875rem] font-semibold transition-colors',
-                      isActive ? 'text-accent' : 'text-muted hover:text-ink',
-                    )
-                  }
-                >
-                  {({ isActive }) => (
-                    <>
-                      <span className={cx('inline-flex h-7 w-12 items-center justify-center rounded-full transition-colors', isActive && 'bg-accent-soft')}>
-                        <item.icon aria-hidden className="size-[1.2rem]" />
-                      </span>
-                      <span className="truncate">{item.shortLabel}</span>
-                    </>
-                  )}
-                </NavLink>
-              </li>
-            ))}
-          </ul>
-        </nav>
+        {/* Mobile bottom navigation: floating curved pill bar */}
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.7rem,env(safe-area-inset-bottom))] lg:hidden">
+          <nav
+            aria-label="Primary"
+            className="pointer-events-auto mx-auto max-w-md rounded-[2rem] border border-line bg-surface/95 p-1.5 shadow-[0_18px_44px_-16px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+          >
+            <ul className="flex items-stretch justify-between gap-0.5">
+              {items.map((item) => (
+                <li key={item.to} className="flex-1">
+                  <NavLink
+                    to={item.to}
+                    end={item.end}
+                    className={({ isActive }) =>
+                      cx(
+                        'group relative flex min-h-[3.6rem] flex-col items-center justify-center gap-1 rounded-[1.6rem] px-1 py-1.5 text-[0.6875rem] font-semibold transition-colors',
+                        isActive ? 'text-accent' : 'text-muted hover:text-ink',
+                      )
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        <span
+                          className={cx(
+                            'inline-flex h-8 min-w-12 items-center justify-center rounded-full transition-all duration-200',
+                            isActive ? 'bg-accent text-accent-ink shadow-soft' : 'bg-transparent group-hover:bg-surface-2',
+                          )}
+                        >
+                          <item.icon aria-hidden className="size-[1.15rem]" strokeWidth={isActive ? 2.4 : 2} />
+                        </span>
+                        <span className={cx('truncate text-[0.65rem] leading-none', isActive && 'font-bold')}>
+                          {item.shortLabel}
+                        </span>
+                      </>
+                    )}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </div>
       </div>
     </div>
   );

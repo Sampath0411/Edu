@@ -40,6 +40,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Database rules tests
+        run: npm run test:db
+
   android:
     name: Android (unit tests + debug build)
     runs-on: ubuntu-latest

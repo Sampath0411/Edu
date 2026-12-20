@@ -24,6 +24,7 @@ bump versionCode/versionName  ──►  push to main  ──►  GitHub Actions
 | Release signing config | `android/app/build.gradle.kts` (`signingConfigs.release`, env-driven) |
 | Release workflow | `.github/workflows/android-release.yml` |
 | CI (web + Android debug) | `.github/workflows/ci.yml` |
+| Web deploy (Cloudflare Pages) | `.github/workflows/web-deploy.yml` |
 | Helper scripts | `scripts/release/bump-version.mjs`, `read-version.mjs`, `generate-latest-json.mjs` |
 | In-app updater | `android/app/src/main/java/com/studentattendance/app/update/` |
 | Update UI | `update/UpdateUi.kt` → `UpdateBannerHost()` (called from `ui/AppRoot.kt`), `UpdateSettingsCard()` (called from `ui/screens/SettingsScreen.kt`) |

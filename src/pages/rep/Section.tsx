@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -10,9 +10,11 @@ import {
   Mail,
   Megaphone,
   MessageSquareWarning,
+  MoreVertical,
   MonitorSmartphone,
   Search,
   ShieldCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -22,26 +24,39 @@ import {
   Badge,
   Button,
   Card,
+  CopyButton,
   EmptyState,
   ErrorState,
+  Field,
   Input,
   Notice,
   RiskPill,
   SectionTitle,
   SegmentedControl,
+  Select,
   SkeletonCard,
   cx,
 } from '../../components/ui';
-import { ConfirmDialog, useToast } from '../../components/overlays';
+import { ConfirmDialog, Modal, useToast } from '../../components/overlays';
 import {
   queryKeys,
   useRepDisputes,
   useSection,
   useSectionOverview,
+  useSections,
   useSuspiciousActivity,
   type RepDisputeRow,
 } from '../../hooks/queries';
-import { errorMessage, resolveDispute } from '../../lib/api';
+import {
+  errorMessage,
+  repAddStudent,
+  repMoveStudent,
+  repRemoveStudent,
+  resolveDispute,
+} from '../../lib/api';
+import { BATCH_REG_NO_HINT, validateRepStudentRegNo } from '../../lib/studentCodes';
+import { validateEmail, validateImportRow } from '../../lib/validation';
+import type { OverviewStudent, RepAddStudentResult } from '../../types';
 import { attendancePercentRounded, riskState, type RiskState } from '../../lib/attendance';
 import { formatDate, formatTimestamp, timeAgo } from '../../lib/dates';
 import { SectionNotices } from './SectionNotices';
@@ -63,6 +78,7 @@ export default function RepSectionPage() {
   const { toast } = useToast();
 
   const sectionQuery = useSection(sectionId);
+  const sectionsQuery = useSections();
   const overviewQuery = useSectionOverview(sectionId, Boolean(sectionId));
   const disputesQuery = useRepDisputes(Boolean(sectionId));
   const suspiciousQuery = useSuspiciousActivity(Boolean(sectionId));
@@ -70,6 +86,100 @@ export default function RepSectionPage() {
   const [filter, setFilter] = useState<RosterFilter>('all');
   const [search, setSearch] = useState('');
   const [decision, setDecision] = useState<{ dispute: RepDisputeRow; approve: boolean } | null>(null);
+
+  // --- Roster management (CR / LR: add, move, remove students) --------------
+  const [addOpen, setAddOpen] = useState(false);
+  const [addRegNo, setAddRegNo] = useState('');
+  const [addFullName, setAddFullName] = useState('');
+  const [addEmail, setAddEmail] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
+  const [addedResult, setAddedResult] = useState<RepAddStudentResult | null>(null);
+  const [manageStudent, setManageStudent] = useState<OverviewStudent | null>(null);
+  const [moveTarget, setMoveTarget] = useState('');
+  const [removeStudent, setRemoveStudent] = useState<OverviewStudent | null>(null);
+
+  async function refreshRoster() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['overview'] }),
+      queryClient.invalidateQueries({ queryKey: ['report'] }),
+      queryClient.invalidateQueries({ queryKey: ['profiles'] }),
+      queryClient.invalidateQueries({ queryKey: ['sections'] }),
+      queryClient.invalidateQueries({ queryKey: ['records'] }),
+      queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    ]);
+  }
+
+  const addMutation = useMutation({
+    mutationFn: repAddStudent,
+    onSuccess: async (data) => {
+      setAddOpen(false);
+      setAddRegNo('');
+      setAddFullName('');
+      setAddEmail('');
+      setAddError(null);
+      setAddedResult(data);
+      toast(`${data.student.full_name} was added to your section.`, 'success');
+      await refreshRoster();
+    },
+    onError: (error) => {
+      setAddError(errorMessage(error, 'Could not add the student.'));
+    },
+  });
+
+  const moveMutation = useMutation({
+    mutationFn: ({ studentId, targetSectionId }: { studentId: string; targetSectionId: string }) =>
+      repMoveStudent(studentId, targetSectionId),
+    onSuccess: async (_data, variables) => {
+      const sectionName = (sectionsQuery.data ?? []).find((s) => s.id === variables.targetSectionId)?.name ?? 'the new section';
+      const student = manageStudent;
+      setManageStudent(null);
+      setMoveTarget('');
+      toast(`${student?.full_name ?? 'Student'} was moved to ${sectionName}.`, 'success');
+      await refreshRoster();
+    },
+    onError: (error) => {
+      toast(errorMessage(error, 'Could not move the student.'), 'error');
+    },
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: (student: OverviewStudent) => repRemoveStudent(student.student_id),
+    onSuccess: async (data) => {
+      setRemoveStudent(null);
+      setManageStudent(null);
+      toast(`${data.full_name} was removed from your section.`, 'success');
+      await refreshRoster();
+    },
+    onError: (error) => {
+      toast(errorMessage(error, 'Could not remove the student.'), 'error');
+    },
+  });
+
+  function openAddStudent() {
+    setAddError(null);
+    setAddOpen(true);
+  }
+
+  function submitAddStudent(event: FormEvent) {
+    event.preventDefault();
+    const regProblem = validateRepStudentRegNo(addRegNo);
+    if (regProblem) {
+      setAddError(regProblem);
+      return;
+    }
+    const rowProblem = validateImportRow({ reg_no: addRegNo, full_name: addFullName, contact_email: addEmail });
+    if (rowProblem) {
+      setAddError(rowProblem);
+      return;
+    }
+    const emailProblem = validateEmail(addEmail);
+    if (emailProblem) {
+      setAddError(emailProblem);
+      return;
+    }
+    setAddError(null);
+    addMutation.mutate({ regNo: addRegNo, fullName: addFullName, contactEmail: addEmail.trim() || null });
+  }
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
   const tab: SectionTab = tabParam === 'timetable' || tabParam === 'notices' ? tabParam : 'overview';
@@ -218,6 +328,7 @@ export default function RepSectionPage() {
   }
 
   const suspicious = suspiciousQuery.data;
+  const otherSections = (sectionsQuery.data ?? []).filter((section) => section.id !== sectionId);
 
   return (
     <div className="space-y-8">
@@ -348,7 +459,15 @@ export default function RepSectionPage() {
 
       {/* Roster */}
       <section aria-labelledby="roster-overview-heading">
-        <SectionTitle title="Students" subtitle="Overall attendance across every held class." />
+        <SectionTitle
+          title="Students"
+          subtitle={`Overall attendance across every held class. Add students in the ${BATCH_REG_NO_HINT} range, move them between sections, or remove them.`}
+          action={
+            <Button type="button" size="sm" icon={UserPlus} onClick={openAddStudent}>
+              Add student
+            </Button>
+          }
+        />
         {overviewQuery.isLoading ? (
           <SkeletonCard lines={5} />
         ) : overviewQuery.isError ? null : (
@@ -417,6 +536,17 @@ export default function RepSectionPage() {
                         <RiskPill state={student.state} percent={student.percent} size="sm" />
                       )}
                     </div>
+                    <button
+                      type="button"
+                      aria-label={`Manage ${student.full_name}`}
+                      onClick={() => {
+                        setMoveTarget('');
+                        setManageStudent(overviewQuery.data?.students.find((s) => s.student_id === student.student_id) ?? null);
+                      }}
+                      className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-line text-muted transition-colors hover:border-accent hover:text-accent"
+                    >
+                      <MoreVertical aria-hidden className="size-4" />
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -534,6 +664,179 @@ export default function RepSectionPage() {
         ) : null}
         {decision?.approve === false ? null : decision ? (
           <p className="mt-3 text-xs text-muted">Either CR or LR can approve. Disputes can only be resolved once.</p>
+        ) : null}
+      </ConfirmDialog>
+
+      {/* Add student */}
+      <Modal
+        open={addOpen}
+        onClose={() => {
+          if (!addMutation.isPending) setAddOpen(false);
+        }}
+        title="Add a student"
+        description="Create an account for a student in your section. They will be asked to choose a new password on first sign-in."
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setAddOpen(false)} disabled={addMutation.isPending}>
+              Cancel
+            </Button>
+            <Button type="submit" form="add-student-form" icon={UserPlus} loading={addMutation.isPending}>
+              Add student
+            </Button>
+          </>
+        }
+      >
+        <form id="add-student-form" className="space-y-4" onSubmit={submitAddStudent}>
+          <Field
+            label="Register number"
+            htmlFor="add-student-reg"
+            hint={`Must be between ${BATCH_REG_NO_HINT} (12 digits).`}
+          >
+            <Input
+              id="add-student-reg"
+              value={addRegNo}
+              onChange={(e) => setAddRegNo(e.target.value.toUpperCase())}
+              placeholder="325506402001"
+              inputMode="numeric"
+              maxLength={12}
+              autoComplete="off"
+              required
+            />
+          </Field>
+          <Field label="Full name" htmlFor="add-student-name">
+            <Input
+              id="add-student-name"
+              value={addFullName}
+              onChange={(e) => setAddFullName(e.target.value)}
+              placeholder="Student's full name"
+              autoComplete="off"
+              required
+            />
+          </Field>
+          <Field label="Contact email" htmlFor="add-student-email" hint="Optional. Used for important fallback alerts.">
+            <Input
+              id="add-student-email"
+              type="email"
+              value={addEmail}
+              onChange={(e) => setAddEmail(e.target.value)}
+              placeholder="name@example.com"
+              autoComplete="off"
+            />
+          </Field>
+          {addError ? <Notice tone="danger">{addError}</Notice> : null}
+        </form>
+      </Modal>
+
+      {/* Temporary credentials after adding a student */}
+      <Modal
+        open={Boolean(addedResult)}
+        onClose={() => setAddedResult(null)}
+        title="Student added"
+        description="Share these temporary credentials with the student. They must change the password at first sign-in."
+        size="sm"
+        footer={<Button onClick={() => setAddedResult(null)}>Done</Button>}
+      >
+        {addedResult ? (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-line bg-surface-2 p-4">
+              <p className="font-semibold text-ink">{addedResult.student.full_name}</p>
+              <p className="mt-0.5 font-mono text-sm text-muted">{addedResult.student.reg_no}</p>
+            </div>
+            <div>
+              <p className="text-xs font-bold tracking-[0.12em] text-muted uppercase">Temporary password</p>
+              <div className="mt-1.5 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5">
+                <code className="break-all font-mono text-sm font-semibold text-ink">{addedResult.temp_password}</code>
+                <CopyButton text={addedResult.temp_password} label="Copy password" />
+              </div>
+            </div>
+            <Notice>This password is shown only once. If it is lost, ask the admin to reset the student&apos;s password.</Notice>
+          </div>
+        ) : null}
+      </Modal>
+
+      {/* Manage one student (move or remove) */}
+      <Modal
+        open={Boolean(manageStudent)}
+        onClose={() => {
+          if (!moveMutation.isPending && !removeMutation.isPending) setManageStudent(null);
+        }}
+        title={manageStudent ? manageStudent.full_name : 'Manage student'}
+        description={manageStudent ? `${manageStudent.reg_no} · currently in ${sectionQuery.data?.name ?? 'your section'}` : undefined}
+        size="sm"
+        footer={
+          <Button variant="ghost" onClick={() => setManageStudent(null)} disabled={moveMutation.isPending}>
+            Close
+          </Button>
+        }
+      >
+        {manageStudent ? (
+          <div className="space-y-5">
+            <div className="space-y-3">
+              <Field label="Move to another section" htmlFor="move-student-section" hint="Their attendance history stays with them.">
+                <Select
+                  id="move-student-section"
+                  value={moveTarget}
+                  onChange={(e) => setMoveTarget(e.target.value)}
+                  disabled={sectionsQuery.isLoading || otherSections.length === 0}
+                >
+                  <option value="">{otherSections.length === 0 ? 'No other sections available' : 'Choose a section…'}</option>
+                  {otherSections.map((section) => (
+                    <option key={section.id} value={section.id}>
+                      {section.name} · Year {section.year} · {section.department}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Button
+                type="button"
+                className="w-full"
+                disabled={!moveTarget || moveMutation.isPending}
+                loading={moveMutation.isPending}
+                onClick={() => moveMutation.mutate({ studentId: manageStudent.student_id, targetSectionId: moveTarget })}
+              >
+                Move student
+              </Button>
+            </div>
+            <div className="rounded-2xl border border-danger/30 bg-danger-soft/50 p-4">
+              <p className="font-semibold text-ink">Remove from section</p>
+              <p className="mt-0.5 text-sm text-muted">
+                Deletes this student&apos;s account and attendance history. Use this only when the student has left the class
+                or was added by mistake.
+              </p>
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                className="mt-3"
+                onClick={() => setRemoveStudent(manageStudent)}
+              >
+                Remove student
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(removeStudent)}
+        onClose={() => {
+          if (!removeMutation.isPending) setRemoveStudent(null);
+        }}
+        onConfirm={() => {
+          if (removeStudent) removeMutation.mutate(removeStudent);
+        }}
+        title={removeStudent ? `Remove ${removeStudent.full_name}?` : 'Remove student?'}
+        description="This permanently deletes the student's account, login and attendance history. This cannot be undone."
+        confirmLabel="Remove student"
+        tone="danger"
+        loading={removeMutation.isPending}
+      >
+        {removeStudent ? (
+          <p className="text-sm text-muted">
+            <span className="font-mono font-semibold text-ink">{removeStudent.reg_no}</span> will no longer be able to sign in or
+            appear in your section.
+          </p>
         ) : null}
       </ConfirmDialog>
 

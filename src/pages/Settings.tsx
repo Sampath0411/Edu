@@ -35,6 +35,7 @@ import {
   cx,
 } from '../components/ui';
 import { ConfirmDialog, Modal, useToast } from '../components/overlays';
+import { StudentQrCard } from '../components/StudentQrCard';
 import { queryKeys, useNotificationPreferences, useSection } from '../hooks/queries';
 import { errorMessage, updateNotificationPreferences } from '../lib/api';
 import { STATIC_QUERY_STALE_TIME_MS } from '../lib/sync';
@@ -365,6 +366,8 @@ export default function SettingsPage() {
           </div>
         </div>
       </Card>
+
+      {profile.role === 'student' ? <StudentQrCard profile={profile} /> : null}
 
       {/* Appearance */}
       <section aria-labelledby="appearance-heading">

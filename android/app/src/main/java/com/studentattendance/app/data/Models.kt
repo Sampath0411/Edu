@@ -403,6 +403,29 @@ data class RepResult(
 )
 
 @Serializable
+data class RepAddedStudent(
+    @SerialName("profile_id") val profileId: String = "",
+    @SerialName("reg_no") val regNo: String = "",
+    @SerialName("full_name") val fullName: String = "",
+    @SerialName("contact_email") val contactEmail: String? = null,
+    @SerialName("section_id") val sectionId: String = "",
+)
+
+@Serializable
+data class RepAddStudentResult(
+    val student: RepAddedStudent = RepAddedStudent(),
+    @SerialName("temp_password") val tempPassword: String = "",
+)
+
+@Serializable
+data class RepRemoveStudentResult(
+    @SerialName("profile_id") val profileId: String = "",
+    @SerialName("reg_no") val regNo: String = "",
+    @SerialName("full_name") val fullName: String = "",
+    val removed: Boolean = true,
+)
+
+@Serializable
 data class MoveStudentResult(
     @SerialName("student_id") val studentId: String = "",
     @SerialName("from_section_id") val fromSectionId: String? = null,

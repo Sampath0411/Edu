@@ -10,6 +10,7 @@ import com.studentattendance.app.data.OfflineQueue
 import com.studentattendance.app.data.SessionStore
 import com.studentattendance.app.data.SupabaseService
 import com.studentattendance.app.notifications.BackgroundScheduler
+import com.studentattendance.app.widgets.WidgetScheduler
 
 class AppContainer(context: android.content.Context) {
     val store = SessionStore(context)
@@ -28,6 +29,7 @@ class StudentAttendanceApp : Application() {
         container = AppContainer(this)
         createNotificationChannel()
         BackgroundScheduler.schedulePeriodic(this)
+        WidgetScheduler.schedulePeriodic(this)
     }
 
     private fun createNotificationChannel() {

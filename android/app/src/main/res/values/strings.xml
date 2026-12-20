@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_attendance_label">Attendance widget</string>
+    <string name="widget_attendance_description">Your overall attendance percentage at a glance.</string>
+    <string name="widget_timetable_label">Timetable widget</string>
+    <string name="widget_timetable_description">Today\'s classes from your section timetable.</string>
+</resources>

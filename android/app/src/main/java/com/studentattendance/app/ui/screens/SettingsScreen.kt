@@ -211,6 +211,11 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
         // Profile card
         SettingsProfileCard(profile = profile, section = section, timezone = state.settings.timezone)
 
+        if (profile.isStudent) {
+            Spacer(Modifier.height(26.dp))
+            StudentQrCard(profile = profile)
+        }
+
         Spacer(Modifier.height(26.dp))
 
         // Appearance

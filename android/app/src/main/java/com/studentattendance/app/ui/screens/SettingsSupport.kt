@@ -4,9 +4,11 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,16 +30,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import com.studentattendance.app.ui.components.AppCard
 import com.studentattendance.app.ui.components.Badge
 import com.studentattendance.app.ui.components.SegmentOption
@@ -134,6 +142,78 @@ internal fun SettingsProfileCard(profile: Profile, section: Section?, timezone: 
                 }
             }
         }
+}
+
+private fun studentQrBitmap(payload: String, size: Int = 512): Bitmap? = try {
+    val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, size, size)
+    val pixels = IntArray(size * size)
+    for (y in 0 until size) {
+        val offset = y * size
+        for (x in 0 until size) {
+            pixels[offset + x] = if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        }
+    }
+    Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
+        setPixels(pixels, 0, size, 0, 0, size, size)
+    }
+} catch (_: Throwable) {
+    null
+}
+
+/** Each student's personal QR code, encoded from their register number. */
+@Composable
+internal fun StudentQrCard(profile: Profile) {
+    val c = AppTheme.colors
+    val payload = "student-attendance:student:${profile.regNo}"
+    val bitmap = remember(profile.regNo) { studentQrBitmap(payload) }
+    SectionTitle(
+        title = "Your student QR code",
+        subtitle = "Show this code to your CR, LR or faculty to verify your registration number.",
+    )
+    AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .size(196.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(androidx.compose.ui.graphics.Color.White)
+                    .padding(10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "QR code for ${profile.regNo}",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text("QR code could not be drawn", fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "REGISTRATION NUMBER",
+                fontFamily = BodyFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                letterSpacing = 1.2.sp,
+                color = c.muted,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(profile.regNo, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = c.ink)
+            Spacer(Modifier.height(2.dp))
+            Text(profile.fullName, fontFamily = BodyFont, fontSize = 14.sp, color = c.muted, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "This QR code belongs to you. It contains only your registration number.",
+                fontFamily = BodyFont,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = c.muted,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
 }
 
 @Composable

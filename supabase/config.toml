@@ -80,6 +80,9 @@ verify_jwt = false
 [functions.admin-manage-reps]
 verify_jwt = false
 
+[functions.rep-manage-students]
+verify_jwt = false
+
 [functions.passkeys]
 verify_jwt = false
 
