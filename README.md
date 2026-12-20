@@ -1,66 +1,70 @@
 # Student Attendance
 
-A mobile-first university attendance PWA for students, class representatives (CR/LR) and administrators. Built with React 19, Vite, TypeScript (strict), Tailwind CSS v4, TanStack Query, Supabase (Postgres, Auth, RLS, Edge Functions, pg_cron) and `vite-plugin-pwa`.
+A phone-first university attendance system for students, class representatives (CR/LR) and administrators. It ships as an installable React PWA and a native Android app, both backed by the same Supabase project (Postgres, Auth, RLS, Edge Functions, pg_cron).
 
-Students sign in with a register number, see their attendance against the 75% / 80% bands, get warned **once** when they drop into a risk band, and can raise disputes. CRs and LRs mark attendance for their own section (including offline), manage sessions, edit their section timetable, publish notices to their students, and resolve disputes. Admins manage sections, students, imports, representatives and rules. Student sessions last 3 minutes and show a live countdown in the navbar before signing out automatically. Every account can be signed in on **one device at a time** - signing in elsewhere succeeds and signs the older device out automatically.
+Students sign in with a register number, see their attendance against the 75% / 80% bands, get warned **once** when they drop into a risk band, and can raise disputes. CRs and LRs mark attendance for their own section (including offline), manage sessions, edit their section timetable, publish notices and resolve disputes. Admins manage sections, students, imports, representatives and rules. Student sessions last 3 minutes with a live countdown before signing out automatically. Every account can be signed in on **one device at a time**: the latest sign-in succeeds and the older device is signed out automatically.
+
+**Live web app:** <https://student-attendance-ef3.pages.dev>
 
 ## Features
 
-- **Register-number sign-in** - register numbers map to synthetic emails `<regno>@students.student-attendance.local`. First sign-in forces a password change; admins issue random temporary passwords on create/import/reset. Changing a password (forced or from Settings) always requires entering the current password first.
-- **Student session limit** - student sign-ins last 3 minutes from login, survive reloads without resetting, show a live `M:SS` countdown in the navbar, and sign out automatically with a clear notice on the login page. CR/LR and admin sessions are not limited.
-- **One active device per account** - the latest sign-in always succeeds and becomes the account's active session; an older device is signed out automatically (checked every few seconds and on focus) and sees a "signed in on another device" notice. Enforced server-side by a restrictive RLS guard on every public table, the app RPCs, and the Edge Functions, so a superseded token is rejected even without the UI. Applies to students, CR/LR and admins, across password, passkey and quick sign-in. Explicit sign-out uses local scope so it never revokes a newer device's session.
-- **Fingerprint sign-in (FingerprintJS)** - returning browsers get a primary "Continue as ..." one-tap sign-in on the login screen. A random device token (stored hashed server-side, 30-day expiry) is bound to the HMAC of the FingerprintJS visitor ID, so a copied token fails on another device. Students see a "Fingerprint sign-in is on" status card on their home screen. Toggle it in Settings; removing the recognised device or an admin password reset revokes it.
-- **Passkeys (optional)** - biometric or security-key login via WebAuthn (`@simplewebauthn/browser` + `@simplewebauthn/server` in the `passkeys` Edge Function) remains available under the Passkey tab for students who add one in Settings.
-- **Exact attendance maths** — integer-only formulas shared by the browser and Postgres:
+- **Register-number sign-in** - register numbers map to synthetic emails `<regno>@students.student-attendance.local`. First sign-in forces a password change; admins issue random temporary passwords on create/import/reset. Changing a password always requires the current password first.
+- **One active device per account** - every account has a single active Supabase session. The newest password, passkey or quick sign-in claims it; older devices detect replacement (poll + focus/resume) and sign out locally with a clear notice. Enforced server-side by RLS, RPC checks and Edge Functions.
+- **Quick sign-in** - returning browsers get a one-tap "Continue as ..." option bound to a FingerprintJS visitor hash; the Android app unlocks its stored device token with the device's fingerprint, face or screen lock before calling the same `quick-login` Edge Function.
+- **Passkeys (web)** - optional WebAuthn login/registration through the `passkeys` Edge Function.
+- **Exact attendance maths** - integer-only formulas shared by the browser, Android app and Postgres:
   - `canSkip = max(0, floor(attended / T − total))`
   - `mustAttend = max(0, ceil((T × total − attended) / (1 − T)))`
   - Held sessions only; OD / medical count as present (configurable); zero held sessions are neutral.
   - Bands: safe ≥ 80%, warning 75–79.99%, danger < 75% (admin-configurable).
-- **One notification per crossing** — safe → warning → danger emits one in-app notification per downward crossing; recovery resets silently. Delivered by in-app inbox → Web Push → email fallback (Resend), dispatched by `notify-dispatch`.
-- **Attendance marking** — timetable slots or extra/substitute classes, bulk present default, per-student present/absent/OD/medical, edit reasons, cancel/holiday/reopen with audit trail, and an offline queue (IndexedDB) for flaky networks.
-- **Disputes** — students dispute a record; their section CR/LR approves or rejects with a notification back.
-- **CR/LR section tools** — edit their own section's subjects and weekly timetable periods, and publish notices that fan out to every current student in their section as in-app notifications (and push when enabled).
-- **Reports** — per-section summary, subject averages, student × subject matrix, date range presets, Excel (`.xlsx`) and PDF export.
-- **Admin** — sections, student roster, section moves with enrollment history, CSV/XLSX import with preview, CR/LR seat management, thresholds and rules.
-- **Device signal** — FingerprintJS visitor ID is sent once per session, HMAC-hashed server-side and shown only as a short reference for suspicious-activity review. It never auto-blocks and raw visitor IDs are never stored.
-- **PWA** — installable, offline app shell, Web Push notifications, update prompt.
+- **One notification per crossing** - safe → warning → danger emits one in-app notification per downward crossing; recovery resets silently. Delivered in-app, then Web Push, then email fallback (Resend) via `notify-dispatch`.
+- **Attendance marking** - timetable slots or extra/substitute classes, bulk present default, per-student present/absent/OD/medical, edit reasons, cancel/holiday/reopen with audit trail, and an offline queue on both web (IndexedDB) and Android (Room).
+- **Disputes** - students dispute a record; their section CR/LR approves or rejects with a notification back.
+- **CR/LR section tools** - manage the section's subjects, weekly timetable periods and notices (notices fan out to every current student in the section).
+- **Reports** - per-section summary, subject averages, student × subject matrix, date-range presets, Excel (`.xlsx`) and PDF export (web and Android share the same report RPC data).
+- **Admin** - sections, student roster with enrollment history, CSV/XLSX import with preview, CR/LR seat management, thresholds and rules.
+- **Device signal** - FingerprintJS visitor ID is HMAC-hashed server-side and shown only as a short reference for suspicious-activity review; it never auto-blocks.
+- **PWA** - installable, offline app shell, Web Push notifications, update prompt.
+
+## Android app
+
+The native companion in `android/` is written in Kotlin with Jetpack Compose and talks to the same Supabase project.
+
+| Item | Value |
+| --- | --- |
+| Application ID / namespace | `com.studentattendance.app` |
+| UI | Jetpack Compose (Material 3), single-activity `MainActivity` |
+| minSdk | 26 (Android 8.0) |
+| targetSdk / compileSdk | 36 / 36 |
+| Version | `versionName = "1.0.0"`, `versionCode = 1` in `android/app/build.gradle.kts` (single source of truth) |
+| Storage | Encrypted SharedPreferences for the session/quick-sign-in token; Room for the offline attendance queue |
+| Background | WorkManager for periodic alert polling, offline sync and 12-hour update checks |
+
+Screens mirror the web routes: login and forced password change; student home, attendance and timetable; CR/LR mark, section (overview / timetable / notices) and reports; admin (students / import / representatives / rules); notifications and settings. The Android screen packages are documented in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+### Test accounts
+
+The optional demo seed (`supabase/seed.sql`) provisions sections CSE-A and CSE-B, sample attendance, subjects, timetable, holidays and notifications. Accounts available for manual testing:
+
+| Register number | Role |
+| --- | --- |
+| `ADMIN001` | admin |
+| `23CS001` / `23CS002` | CR / LR — CSE-A |
+| `23CS003` | CR — CSE-B |
+| `23CS101` … `23CS108` | students — CSE-A |
+| `23CS201` … `23CS204` | students — CSE-B |
+
+Passwords are not reproduced in this README. The demo password is defined in `supabase/seed.sql`; admin-created and imported accounts receive random temporary passwords that must be changed at first sign-in.
 
 ## Tech stack
 
-React 19 · Vite · TypeScript · React Router 7 · TanStack Query · Tailwind CSS v4 · Framer Motion · Supabase (Postgres 17, Auth, RLS, Edge Functions on Deno) · `vite-plugin-pwa` / Workbox · `web-push` · Resend · `@simplewebauthn/*` · FingerprintJS · ExcelJS · jsPDF · Papa Parse.
+- **Web:** React 19 · Vite · TypeScript (strict) · React Router 7 · TanStack Query · Tailwind CSS v4 · Framer Motion · `vite-plugin-pwa` / Workbox · Supabase JS · ExcelJS · jsPDF · Papa Parse.
+- **Android:** Kotlin · Jetpack Compose · Material 3 · Navigation Compose · OkHttp · kotlinx.serialization · Room · WorkManager · AndroidX Security Crypto · AndroidX Biometric.
+- **Backend:** Supabase Postgres 17, Auth, Row-Level Security, Edge Functions on Deno (`notify-dispatch`, `passkeys`, `quick-login`, `device-signal`, `admin-import-students`, `admin-manage-reps`, `admin-reset-password`), `pg_cron` + `pg_net`, Web Push (`web-push`) and Resend email fallback.
 
-## Project layout
+## Running the web app
 
-```
-src/                    React app
-  components/           UI primitives, overlays (modal/dialog/toast), app shell
-  context/              ThemeProvider, AuthContext
-  hooks/queries.ts      TanStack Query hooks + query keys
-  lib/                  attendance maths, dates, supabase client, API wrappers,
-                        push, passkeys, quick login, device signal, offline queue, exports, import parsing
-  pages/                Login, ChangePassword, Notifications, Settings, Reports
-    student/            Home, Attendance, Timetable
-    rep/                Mark, Section (overview, timetable editor, notices)
-    admin/              Admin (students, import, representatives, rules)
-  sw.ts                 Service worker (precache + push + notification click)
-supabase/
-  migrations/           15 SQL migrations (schema, RLS, attendance logic, RPCs, grants, single-device sessions, keep-alive)
-  seed.sql              Demo data (see below)
-  functions/            Edge Functions (admin-import-students, admin-manage-reps,
-                        admin-reset-password, device-signal, notify-dispatch, passkeys, quick-login)
-  config.toml           Local Supabase CLI configuration
-scripts/
-  test-db.mjs           Applies migrations + seed to PGlite and runs 129 database checks
-  create-admin.mjs      Creates the first admin account on a hosted project
-  generate-icons.mjs    Generates PWA icons + favicon from one vector source
-.github/workflows/
-  supabase-keep-alive.yml  Daily GitHub Actions cron that runs public.keep_alive() on Supabase
-public/                 Static assets, icons, _redirects (SPA fallback)
-```
-
-## Local development
-
-Requirements: Node 20+ (or 22+), npm.
+Requirements: Node 20+ (Node 22 recommended), npm.
 
 ```powershell
 npm install
@@ -78,70 +82,144 @@ VITE_VAPID_PUBLIC_KEY=<VAPID public key, optional>
 
 Without `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` the app shows a setup screen explaining what to add.
 
-### Scripts
-
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Start the Vite dev server |
 | `npm run build` | Type-check (`tsc --noEmit`) and build to `dist/` |
 | `npm run preview` | Serve the production build locally |
 | `npm run lint` | ESLint (flat config) |
-| `npm test` | Unit tests (Vitest) — attendance formulas and helpers |
+| `npm test` | Unit tests (Vitest) |
 | `npm run test:db` | Apply migrations + seed in PGlite and run database checks |
+| `npm run test:e2e` | Playwright read-only smoke + screenshots against the live site |
 | `npm run icons` | Regenerate PWA icons and favicon |
 | `npm run seed:admin -- --reg-no ADMIN001 --name "Your Name"` | Create the first admin on a hosted project |
 
-## Supabase setup
+The production web build is deployed to Cloudflare Pages at <https://student-attendance-ef3.pages.dev>. Build with the production env vars and deploy `dist/` (or connect the repo with build command `npm run build`, output `dist`). `public/_redirects` provides the SPA fallback.
 
-### 1. Apply the database migrations
+## Running the Android app
 
-Migrations live in `supabase/migrations/` and are applied in filename order. With the Supabase CLI linked to your project:
+Requirements: JDK 17+ (CI uses JDK 21) and an Android SDK with platform 36. The debug build bakes `SUPABASE_URL` / `SUPABASE_ANON_KEY` into `BuildConfig` in `android/app/build.gradle.kts`, so no extra local config is needed for a debug build.
+
+```powershell
+cd android
+.\gradlew.bat testDebugUnitTest assembleDebug --console=plain --no-daemon
+```
+
+On macOS/Linux use `./gradlew testDebugUnitTest assembleDebug --console=plain --no-daemon`. The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk` and can be installed on an emulator or device. Release builds require the signing environment variables described in [`docs/RELEASE.md`](docs/RELEASE.md).
+
+```powershell
+$env:ANDROID_KEYSTORE_PATH = (Resolve-Path "android\app\keystore\release.jks").Path
+$env:ANDROID_KEYSTORE_PASSWORD = "<store password>"
+$env:ANDROID_KEY_ALIAS = "<key alias>"
+$env:ANDROID_KEY_PASSWORD = "<key password>"
+cd android
+.\gradlew.bat assembleRelease --console=plain
+```
+
+## Auto-sync design
+
+Both clients converge within one 15-second sync interval while in the foreground, without waiting for a reload:
+
+- **Web** (`src/lib/sync.ts`, `src/lib/queryClient.ts`): TanStack Query polls active queries every `15_000 ms` (`refetchIntervalInBackground: false`, paused while the tab is hidden). Queries also refresh immediately on window focus, tab visibility change, reconnect, route navigation/mount (`staleTime: 0` for live data), and after every successful write (mutation invalidation). The offline attendance queue is flushed every 15 seconds and on focus/visibility while online.
+- **Android** (`ui/AppViewModel.kt`): while signed in, a foreground job bumps `dataVersion` every `SYNC_INTERVAL_MS = 15_000 ms` and refreshes the unread-alert count; screens keyed on `state.dataVersion` reload their queries stale-while-revalidate. `MainActivity.onResume()` calls `onAppResumed()`, which verifies the active session and bumps `dataVersion` immediately; successful writes and navigation also refresh via `bumpDataVersion()`. The Room offline queue is flushed from the foreground and by a WorkManager one-time job when connectivity returns.
+- **Session guard**: both clients check the single-device session independently of data polling (every 4 seconds plus focus/visibility/resume) so a replaced device signs out promptly.
+- **Push/background**: web pushes arrive through the service worker; Android polls alerts with WorkManager (15 minutes, connected network) and posts local notifications.
+
+## In-app updates (Android)
+
+The app checks a stable GitHub Releases manifest (`latest.json`) for a newer `versionCode`, without blocking or using any secrets. The update flow:
+
+1. Compare `latest.json.versionCode` with `BuildConfig.VERSION_CODE`; show an **Update available** banner (dismissible per version) and the **Settings → App updates** card.
+2. Download `app-release.apk` with progress to the app cache, verify its SHA-256 and that it is signed by the same certificate as the installed app.
+3. Hand the verified APK to `PackageInstaller` (asking for "Install unknown apps" permission if needed) and let Android install it.
+
+Automatic checks run on resume (throttled to at most every 6 hours) and via a 12-hour WorkManager periodic job; **Check for updates** in Settings is immediate. Releases are published by pushing a bumped `versionCode` to `main`, which triggers the **Android release** GitHub Actions workflow (signed APK + `latest.json` on a GitHub Release). Full details: [`docs/UPDATES.md`](docs/UPDATES.md) and [`docs/RELEASE.md`](docs/RELEASE.md).
+
+## Startup splash animation
+
+- **Web:** an inline splash in `index.html` paints before React and offline in the PWA shell. The logo mark pops and pulses, the wordmark rises in, then the splash fades out once the first real screen (login, app shell or boot/error screen) has painted. It respects `prefers-reduced-motion` and has a safety timeout so React boot failures never leave it covering the app. While React boots, `BootSplash` shows the same logo and a spinner.
+- **Android:** AndroidX `SplashScreen` holds the system splash window until `AppViewModel` finishes booting, then a Compose `StartupSplash` plays for at least `STARTUP_SPLASH_MIN_MS = 1100 ms`: the app mark springs in with a drawn check, sonar rings pulse, the wordmark and tagline rise, and three dots breathe underneath before the real screen appears.
+
+## Testing and CI
+
+| Check | Command | What runs |
+| --- | --- | --- |
+| Web lint | `npm run lint` | ESLint |
+| Web unit tests | `npm test` | Vitest: 42 tests in 4 files (attendance formulas, helpers, session timer, session guard token parsing) |
+| Web build | `npm run build` | `tsc --noEmit` + Vite production build + service worker |
+| Database checks | `npm run test:db` | PGlite applies 15 migrations + seed and runs 129 checks |
+| E2E smoke | `npm run test:e2e` | Playwright against the live Pages URL using system Edge, 4 read-only role flows, writes screenshots to `docs/screenshots/web/` |
+| Android | `cd android; .\gradlew.bat testDebugUnitTest assembleDebug --console=plain --no-daemon` | 19 JVM tests (`SubjectOrderTest` 3, `UpdateModelsTest` 16) + debug APK |
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the web lint/test/build job and the Android test/assemble job on pushes to `main`, pull requests and manual dispatch. `.github/workflows/android-release.yml` builds and publishes signed releases. `.github/workflows/supabase-keep-alive.yml` calls `public.keep_alive()` daily so a free Supabase project does not pause. See [`docs/TESTING.md`](docs/TESTING.md) for Playwright's DNS-mapping quirk, `E2E_EXPECT_SYNC`, screenshot folders and the Android emulator-only testing policy.
+
+## Project layout
+
+```
+src/                         React PWA
+  components/                UI primitives, overlays, app shell (layout.tsx)
+  context/                   AuthContext, ThemeProvider
+  hooks/queries.ts           TanStack Query hooks + keys
+  lib/                       attendance maths, dates, Supabase client/API, push, passkeys,
+                             quick login, device signal, offline queue, sync policy, exports, import parsing
+  pages/                     Login, ChangePassword, Notifications, Settings
+    student/                 Home, Attendance, Timetable
+    rep/                     Mark, Section, SectionTimetable, SectionNotices
+    reports/                 Reports
+    admin/                   Admin
+  sw.ts                      Service worker (precache + push + notification click)
+android/
+  app/src/main/java/com/studentattendance/app/
+    MainActivity.kt          Single activity: splash hand-off, edge-to-edge Compose, biometric prompt
+    StudentAttendanceApp.kt  Application container, notification channels, periodic worker scheduling
+    data/                    SupabaseService, AttendanceApi, models, SessionStore, Room OfflineQueue
+    export/                  ReportExporter (XLSX/PDF/CSV generation + sharing)
+    notifications/           WorkManager workers + local notifications
+    ui/                      AppRoot, AppViewModel, AppUiState
+      components/            Async, Buttons, Cards, Common, Dialogs, Inputs, Selects, StartupSplash, States
+      screens/               LoginScreen, ChangePasswordScreen, NotificationsScreen,
+                             SettingsScreen (+ SettingsSupport), and role packages:
+        student/             StudentShared, StudentHomeScreen, StudentAttendanceScreen, StudentTimetableScreen
+        mark/                MarkScreen, MarkModels, MarkDateChooser, MarkClassChooser, MarkEditor, MarkStateDialog
+        section/             SectionScreen, SectionOverviewTab, SectionDisputeCard, SectionTimetableTab,
+                             SectionTimetableDialogs, SectionNoticesTab
+        admin/               AdminScreen, AdminStudentsTab, AdminImportTab, AdminRepsTab, AdminRulesTab
+        reports/             ReportsScreen, ReportBody
+      theme/                 Theme tokens + typography
+    update/                  UpdateManager, UpdateModels, UpdateUi, UpdateCheckWorker, UpdateInstallReceiver
+    util/                    Core attendance maths/helpers, StudentSheetParser
+  app/src/test/              SubjectOrderTest, UpdateModelsTest
+supabase/
+  migrations/                15 SQL migrations (schema, RLS, formulas, RPCs, notifications, auth hook,
+                             quick login, rep tools, single-device sessions, keep-alive)
+  seed.sql                   Optional demo data
+  functions/                 7 Edge Functions + _shared helpers
+  config.toml                Supabase CLI config
+scripts/
+  test-db.mjs                PGlite migration + 129-check database suite
+  create-admin.mjs           Create the first admin on a hosted project
+  generate-icons.mjs         Generate PWA icons + favicon
+  release/                   bump-version.mjs, read-version.mjs, generate-latest-json.mjs
+e2e/web-smoke.spec.ts        Playwright read-only smoke across roles
+docs/
+  ARCHITECTURE.md            System diagram, Android package map, data flows
+  TESTING.md                 Commands, E2E policy, release env vars, screenshots
+  RELEASE.md                 Android signing + release workflow
+  UPDATES.md                 In-app update implementation notes
+  screenshots/web/           Web E2E screenshots
+  screenshots/android/       Android emulator screenshots
+  screenshots/android-phone-legacy/  Older Android phone screenshots (historical)
+.github/workflows/           ci.yml, android-release.yml, supabase-keep-alive.yml
+public/                      Static assets, icons, _redirects
+```
+
+## Backend setup (summary)
+
+Database migrations live in `supabase/migrations/` and are applied in filename order (`supabase link` + `supabase db push`, or with `psql` / the SQL editor as the `postgres` role). Auth settings, Edge Function secrets, deploying functions with `--no-verify-jwt`, scheduling `configure_dispatch(...)` with pg_cron, and the first admin account are covered in the existing web setup guide in [`ARCHITECTURE.md`](ARCHITECTURE.md). Typical hosted setup:
 
 ```bash
 supabase link --project-ref <project-ref>
 supabase db push
-```
-
-Or run each file with `psql` / the SQL editor against the `postgres` role. The order is:
-
-1. `…000100_schema.sql` — tables, enums, constraints, indexes, triggers
-2. `…000200_rls.sql` — row-level security policies for every table
-3. `…000300_attendance_logic.sql` — attendance formulas, risk recomputation, notification enqueueing
-4. `…000400_rpcs_attendance.sql` — save attendance, session state, disputes, notifications, push subscriptions, `get_my_attendance`
-5. `…000500_rpcs_reports_admin.sql` — section overview/report, suspicious activity, admin section/student/settings RPCs
-6. `…000600_notification_jobs.sql` — dispatch helpers, daily reminders, `configure_dispatch()`
-7. `…000700_auth_hook.sql` — Password Verification Attempt hook (5 failures → 10-minute lockout)
-8. `…000800_grants.sql` — execute grants; RPCs callable by `authenticated` only
-9. `…000900_passkey_helpers.sql` — service-role-only WebAuthn challenge helpers
-10. `…001000_dispatch_helpers.sql` — enqueue/claim helpers for the notification dispatcher
-11. `…19000100_quick_login.sql` — Fingerprint-bound quick sign-in device tokens and service-role helpers
-12. `…19000200_quick_login_keep_tokens.sql` — keep prior browser tokens valid while capping active tokens per profile + fingerprint
-13. `…20261219000300_rep_timetable_notices.sql` — `section_notices` + CR/LR RPCs to manage their section's subjects, timetable periods and notices
-14. `.20261219000400_single_device_sessions.sql` - `private.active_sessions`, claim/check/release RPCs, restrictive `session_guard` RLS policy on every public table, session checks in `assert_active_actor()` and the Edge Function helper
-15. `.20261219000500_keep_alive.sql` - tiny public `keep_alive()` RPC (`select 1`, callable by `anon`) for the daily keep-alive workflow
-
-If `pg_cron` / `pg_net` are not enabled yet on your project:
-
-```sql
-create extension if not exists pg_cron with schema extensions;
-create extension if not exists pg_net with schema extensions;
-```
-
-### 2. Auth settings
-
-Recommended settings (Dashboard → Authentication):
-
-- Disable new user sign-ups (`disable_signup = true`)
-- Minimum password length 12
-- Site URL `http://localhost:5173` (dev) and your production URL, e.g. `https://student-attendance-ef3.pages.dev`
-- Redirect URLs: both of the above
-- **Password Verification Attempt hook** → `pg-functions://postgres/public/hook_password_verification_attempt`
-
-> Note: the password-verification hook (server-side 5-failure lockout) and session timeouts are only configurable on plans/self-hosted setups that allow custom auth hooks. On projects that reject it (e.g. the Free plan), leave the hook SQL in place and rely on Supabase Auth's built-in rate limits; the app still validates password strength client-side.
-
-### 3. Edge Function secrets
-
-```bash
 supabase secrets set --project-ref <project-ref> \
   APP_URL="https://student-attendance-ef3.pages.dev" \
   APP_ORIGINS="https://student-attendance-ef3.pages.dev,http://localhost:5173" \
@@ -151,37 +229,10 @@ supabase secrets set --project-ref <project-ref> \
   VAPID_PRIVATE_KEY="<private key>" \
   VAPID_SUBJECT="mailto:admin@student-attendance.local" \
   CRON_SECRET="<random string, 16+ chars>"
-```
-
-Optional: `RESEND_API_KEY` and `EMAIL_FROM` (defaults to `Student Attendance <onboarding@resend.dev>`) to enable the email fallback for `attendance_warning`, `attendance_danger`, `dispute_approved`, `dispute_rejected` and `new_device`. Without a Resend key, email delivery is skipped.
-
-Generate VAPID keys with `npx web-push generate-vapid-keys` (or any P-256 key generator); the public key must also be in the frontend's `VITE_VAPID_PUBLIC_KEY`.
-
-`DEVICE_HASH_SECRET` is any 32-byte value as 64 hex characters, e.g. `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
-
-### 4. Deploy Edge Functions
-
-All seven functions verify the caller's JWT (or the cron secret) internally, so platform JWT verification is disabled:
-
-```bash
 supabase functions deploy --project-ref <project-ref> --use-api --no-verify-jwt
 ```
 
-Functions:
-
-| Function | Purpose |
-| --- | --- |
-| `passkeys` | WebAuthn register/login options and verification (discoverable or register-number scoped); mints a Supabase session on success |
-| `quick-login` | Enrols, verifies and revokes Fingerprint-bound device tokens for one-tap returning-device sign-in; mints a normal Supabase session |
-| `device-signal` | Hashes the client visitor ID with `DEVICE_HASH_SECRET` and stores a trusted-device signal |
-| `notify-dispatch` | Called by pg_cron with `x-cron-secret`; claims queued notifications and delivers Web Push, falling back to Resend email |
-| `admin-import-students` | Admin-only bulk create (≤ 200 rows), random temp passwords, returns credentials |
-| `admin-manage-reps` | Admin-only create / assign / remove CR & LR seats |
-| `admin-reset-password` | Admin-only temporary password reset; signs out existing sessions and revokes quick sign-in tokens |
-
-### 5. Schedule notifications
-
-The cron jobs are **not** created by migrations; configure them once on the deployed project as the `service_role` (SQL editor or RPC):
+Optional `RESEND_API_KEY` / `EMAIL_FROM` enable the email fallback. After configuring the project URL/secret, schedule notification dispatch as `service_role`:
 
 ```sql
 select public.configure_dispatch(
@@ -190,85 +241,16 @@ select public.configure_dispatch(
 );
 ```
 
-This schedules `attendance-daily-reminders` and `attendance-dispatch` every minute via `pg_cron`, and stores the URL/secret in `private.integration_config`.
-
-### 6. Keep Supabase awake
-
-Free Supabase projects pause after a week without database activity. The GitHub Actions workflow `.github/workflows/supabase-keep-alive.yml` runs once a day (04:17 UTC) and calls the `keep_alive()` RPC through PostgREST (`POST /rest/v1/rpc/keep_alive` with the public project URL and publishable key). That is a real query against Postgres, so it counts as project activity and keeps the project active. It can also be triggered manually with **workflow_dispatch** (Actions → Supabase keep-alive → Run workflow). The workflow fails if the response is not HTTP 200 with body `1`.
-
-GitHub disables scheduled workflows after 60 days without repository activity; run the workflow manually or make a commit to re-enable it if that happens. For an independent check, run the same request with `curl`:
-
-```bash
-curl -X POST "https://<project-ref>.supabase.co/rest/v1/rpc/keep_alive" \
-  -H "apikey: <publishable key>" -H "Authorization: Bearer <publishable key>" \
-  -H "Content-Type: application/json" -d '{}'
-# -> 1 (HTTP 200); confirmed in Supabase project usage as a REST request
-```
-
-### 7. First admin account
-
-Either run the helper script (reads `SUPABASE_URL` / `VITE_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from the environment or `.env`):
+To create the first admin without the seed:
 
 ```bash
 npm run seed:admin -- --reg-no ADMIN001 --name "Dr. Meera Nair" --email admin@college.edu
 ```
 
-It creates the auth user, the `profiles` row with role `admin`, prints a generated temporary password once, and forces a password change at first sign-in.
+## Documentation
 
-Or sign in with a seeded admin if you loaded the demo seed (below).
-
-### Demo seed (optional, non-production)
-
-`supabase/seed.sql` creates two sections (CSE-A, CSE-B), 4 weeks of marked attendance, subjects, timetable, holidays and example notifications. Every demo account uses the password `Attendance@2026`:
-
-| Register number | Role |
-| --- | --- |
-| `ADMIN001` | admin |
-| `23CS001` / `23CS002` | CR / LR — CSE-A |
-| `23CS003` | CR — CSE-B |
-| `23CS101` … `23CS108` | students — CSE-A |
-| `23CS201` … `23CS204` | students — CSE-B |
-
-Apply with `supabase db reset` locally or run `supabase/seed.sql` once against a fresh project.
-
-## Deploying to Cloudflare Pages
-
-Build with the production environment variables and deploy `dist/` (a `public/_redirects` file provides the SPA fallback):
-
-```bash
-npm run build
-npx wrangler pages project create student-attendance --production-branch main
-npx wrangler pages deploy dist --project-name student-attendance --branch main
-```
-
-When connecting the repo in the Cloudflare Pages dashboard instead, use:
-
-- Build command: `npm run build`
-- Build output directory: `dist`
-- Environment variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_VAPID_PUBLIC_KEY`, plus `NODE_VERSION=22`
-
-After the first deployment, update the Supabase Auth Site URL / Redirect URLs and the `APP_URL`, `APP_ORIGINS` and `PASSKEY_RP_ID` Edge Function secrets to the `*.pages.dev` domain (redeploy functions if secrets change).
-
-Web Push and passkeys require HTTPS — they work on `localhost` and on the Pages domain.
-
-## Testing
-
-```bash
-npm test        # 37 unit tests for attendance formulas, thresholds, presentation helpers and session guard token parsing
-npm run test:db # 129 PGlite checks: schema, RLS per role, formulas, RPCs, notifications, dispatch, single-device sessions
-npm run lint
-npm run build
-```
-
-`test:db` boots an in-process Postgres (PGlite), applies all migrations + the seed, and asserts RLS isolation across student/CR/LR/admin, formula boundary cases, risk-crossing notification rules, dispute resolution, reporting, admin RPCs, single-device session replacement/RLS rejection, service-role session helpers and the `keep_alive()` RPC.
-
-## Security notes
-
-- RLS is enabled on every table in `public` and `private`; reads are select-only grants, writes go through narrow `SECURITY DEFINER` RPCs or admin Edge Functions.
-- Every account has one active session at a time. The latest password, passkey or quick sign-in claims the active session; older tokens are rejected by the restrictive `session_guard` RLS policy, `assert_active_actor()` and Edge Function `requireCaller()`. Old devices sign out with local scope only, so they cannot revoke the new device's session.
-- Roles (`student`, `cr`, `lr`, `admin`) are stored in `profiles` and cannot be self-modified.
-- Service-role keys are never exposed to the browser; only `VITE_*` values are bundled.
-- FingerprintJS output is hashed before storage and never used to block automatically.
-- `supabase/functions/**` is excluded from the frontend lint/type-check config and runs on Deno.
-
-See `ARCHITECTURE.md` for data model, RPC list and notification pipeline details.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) - web architecture, data model, RPC surface, Edge Functions, notification pipeline.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) - full system diagram (web + Android + Supabase), Android package map, marking/offline/sync/update/splash flows.
+- [`docs/TESTING.md`](docs/TESTING.md) - web, database, E2E and Android verification, release build env vars, screenshots.
+- [`docs/UPDATES.md`](docs/UPDATES.md) - in-app update implementation notes.
+- [`docs/RELEASE.md`](docs/RELEASE.md) - Android signing, versioning and release workflow.

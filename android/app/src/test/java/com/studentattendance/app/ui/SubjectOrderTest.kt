@@ -1,6 +1,7 @@
 package com.studentattendance.app.ui.screens
 
 import com.studentattendance.app.data.SubjectAttendance
+import com.studentattendance.app.ui.screens.student.orderedSubjects
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

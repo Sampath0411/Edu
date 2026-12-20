@@ -1,0 +1,265 @@
+package com.studentattendance.app.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.studentattendance.app.ui.theme.AppTheme
+import com.studentattendance.app.ui.theme.BodyFont
+import com.studentattendance.app.ui.theme.DisplayFont
+import com.studentattendance.app.ui.theme.riskColor
+import com.studentattendance.app.ui.theme.riskSoft
+import com.studentattendance.app.util.RiskState
+import com.studentattendance.app.util.formatPercent
+
+@Composable
+fun AppCard(
+    modifier: Modifier = Modifier,
+    contentPadding: Dp = 0.dp,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = AppTheme.colors
+    val shape = RoundedCornerShape(18.dp)
+    val border = BorderStroke(1.dp, c.line)
+    val inner: @Composable () -> Unit = {
+        Column(modifier = Modifier.padding(contentPadding), content = content)
+    }
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier,
+            shape = shape,
+            color = c.surface,
+            border = border,
+            shadowElevation = 3.dp,
+        ) { inner() }
+    } else {
+        Surface(
+            modifier = modifier,
+            shape = shape,
+            color = c.surface,
+            border = border,
+            shadowElevation = 3.dp,
+        ) { inner() }
+    }
+}
+
+@Composable
+fun SectionTitle(title: String, subtitle: String? = null, action: (@Composable () -> Unit)? = null, modifier: Modifier = Modifier) {
+    val c = AppTheme.colors
+    Row(
+        modifier = modifier.fillMaxWidth().padding(bottom = 12.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, color = c.ink, lineHeight = 24.sp)
+            if (subtitle != null) {
+                Text(subtitle, fontFamily = BodyFont, fontSize = 14.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp), lineHeight = 20.sp)
+            }
+        }
+        if (action != null) {
+            Spacer(Modifier.width(12.dp))
+            action()
+        }
+    }
+}
+
+@Composable
+fun PageHeading(
+    title: String,
+    subtitle: String? = null,
+    eyebrow: String? = null,
+    action: (@Composable () -> Unit)? = null,
+) {
+    val c = AppTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            if (eyebrow != null) {
+                Text(
+                    eyebrow.uppercase(),
+                    fontFamily = BodyFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    letterSpacing = 1.4.sp,
+                    color = c.accent,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+            Text(title, fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 32.sp, color = c.ink)
+            if (subtitle != null) {
+                Text(subtitle, fontFamily = BodyFont, fontSize = 15.sp, lineHeight = 22.sp, color = c.muted, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+        if (action != null) {
+            Spacer(Modifier.width(12.dp))
+            action()
+        }
+    }
+}
+
+@Composable
+fun Badge(text: String, tone: String = "neutral", dot: Boolean = false, modifier: Modifier = Modifier) {
+    val c = AppTheme.colors
+    val (bg, fg) = when (tone) {
+        "safe" -> c.safeSoft to c.safe
+        "warning" -> c.warningSoft to c.warning
+        "danger" -> c.dangerSoft to c.danger
+        "accent" -> c.accentSoft to c.accent
+        "outline" -> Color.Transparent to c.muted
+        else -> c.neutralSoft to c.neutral
+    }
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = modifier
+            .then(if (tone == "outline") Modifier.border(1.dp, c.line, shape) else Modifier)
+            .background(bg, shape)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (dot) {
+            Box(Modifier.size(6.dp).background(fg, CircleShape))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = fg, maxLines = 1)
+    }
+}
+
+@Composable
+fun RiskPill(state: RiskState, percent: Double?, showLabel: Boolean = true, small: Boolean = false) {
+    val key = when (state) {
+        RiskState.SAFE -> "safe"
+        RiskState.WARNING -> "warning"
+        RiskState.DANGER -> "danger"
+        else -> "neutral"
+    }
+    val fg = riskColor(key)
+    val bg = riskSoft(key)
+    val label = when (state) {
+        RiskState.SAFE -> "Safe"
+        RiskState.WARNING -> "Warning"
+        RiskState.DANGER -> "At risk"
+        else -> ""
+    }
+    val text = if (state == RiskState.NEUTRAL) "No classes yet" else "${formatPercent(percent)}" + if (showLabel) " · $label" else ""
+    Row(
+        modifier = Modifier
+            .background(bg, RoundedCornerShape(999.dp))
+            .padding(horizontal = if (small) 8.dp else 12.dp, vertical = if (small) 2.dp else 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(6.dp).background(fg, CircleShape))
+        Spacer(Modifier.width(6.dp))
+        Text(text, fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = if (small) 12.sp else 14.sp, color = fg)
+    }
+}
+
+@Composable
+fun ProgressBar(state: RiskState, percent: Double?, modifier: Modifier = Modifier) {
+    val c = AppTheme.colors
+    val key = when (state) {
+        RiskState.SAFE -> "safe"
+        RiskState.WARNING -> "warning"
+        RiskState.DANGER -> "danger"
+        else -> "neutral"
+    }
+    val width = (percent ?: 0.0).coerceIn(0.0, 100.0)
+    Box(modifier = modifier.fillMaxWidth().height(8.dp).background(c.surface2, RoundedCornerShape(999.dp))) {
+        Box(
+            Modifier
+                .fillMaxWidth((width / 100.0).toFloat())
+                .height(8.dp)
+                .background(riskColor(key), RoundedCornerShape(999.dp)),
+        )
+    }
+}
+
+@Composable
+fun Notice(text: String, tone: String = "accent", modifier: Modifier = Modifier) {
+    val c = AppTheme.colors
+    val bg = when (tone) {
+        "warning" -> c.warningSoft
+        "danger" -> c.dangerSoft
+        "neutral" -> c.surface2
+        else -> c.accentSoft
+    }
+    val borderColor = when (tone) {
+        "warning" -> c.warning.copy(alpha = 0.35f)
+        "danger" -> c.danger.copy(alpha = 0.4f)
+        "neutral" -> c.line
+        else -> c.accent.copy(alpha = 0.3f)
+    }
+    val icon = when (tone) {
+        "warning" -> Icons.Outlined.WarningAmber
+        "danger" -> Icons.Outlined.ErrorOutline
+        "neutral" -> Icons.Outlined.Info
+        else -> Icons.Outlined.Info
+    }
+    val iconColor = when (tone) {
+        "warning" -> c.warning
+        "danger" -> c.danger
+        "neutral" -> c.muted
+        else -> c.accent
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(bg, RoundedCornerShape(14.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.padding(top = 1.dp).size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(text, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 21.sp, color = c.ink, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+fun LabelValue(label: String, value: String, modifier: Modifier = Modifier) {
+    val c = AppTheme.colors
+    Column(modifier = modifier) {
+        Text(label.uppercase(), fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.2.sp, color = c.muted)
+        Text(value, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = c.ink, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+@Composable
+fun DividerLine(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(1.dp).background(AppTheme.colors.line))
+}

@@ -2,6 +2,8 @@
 
 Student Attendance is a single-page PWA backed by Supabase. The browser reads through Row-Level Security (RLS) and performs every write through a narrow `SECURITY DEFINER` RPC or an admin Edge Function. Postgres itself owns the attendance maths, risk-band transitions, notification enqueueing and scheduled dispatch.
 
+> **Scope:** this file is the deep dive for the web PWA and Supabase backend (data model, RPCs, Edge Functions, notification pipeline). For the cross-platform system diagram (web + native Android + Supabase), the Android package map, marking/offline/sync/update/splash flows, and current verification commands, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/TESTING.md`](docs/TESTING.md).
+
 ## High-level diagram
 
 ```
@@ -131,7 +133,7 @@ Shared helpers live in `supabase/functions/_shared/` (`http.ts` CORS/origins, `a
 
 ## Frontend structure
 
-- **Providers** (`src/main.tsx`): `QueryClientProvider` (staleTime 30 s, retry 1, no focus refetch) → `ThemeProvider` (light/dark/system, persisted) → `ToastProvider` → `AuthProvider` → `BrowserRouter` → `App`.
+- **Providers** (`src/main.tsx`): `QueryClientProvider` (`createAppQueryClient`: 15 s foreground polling, `staleTime: 0` for live queries, focus/visibility/reconnect refetch, retry 1) → `ThemeProvider` (light/dark/system, persisted) → `ToastProvider` → `AuthProvider` → `BrowserRouter` → `App`.
 - **Auth** (`src/context/AuthContext.tsx`): loads session, profile and settings; exposes `signInWithPassword`, `signInWithPasskey`, `signInWithQuickLogin`, `changePassword`, `sessionDeadline`, `refreshProfile`, `refreshSettings`, `signOut`, `mustChangePassword`. Register numbers are normalised and mapped to synthetic login emails. Profile loading failures show a retry/sign-out panel rather than a blank screen. After an explicit password or passkey sign-in (including the forced first-login password change) the context enrols a fresh quick-login token for the browser; plain reloads keep the existing token. `changePassword(currentPassword, newPassword)` re-authenticates with the stored register number + current password before calling `updateUser`, so the current password is required even when the hosted auth setting is off; the fresh session from that re-auth is force-claimed before `complete_password_change()`. Student accounts get a per-account 3-minute deadline in `localStorage` (survives reloads, cleared on sign-out/expiry); `AppShell` shows it as a live `M:SS` timer and expiry signs out with a notice on the login page. For single-device sessions, explicit password/passkey/quick sign-in force-claims the session id decoded from the access token (passkey/quick Edge Functions also claim server-side), a reload claims only if still active, boot checks the claim before loading the profile, and a 4-second poll plus focus/visibility listeners call `check_active_session()`. When replaced, the context marks the one-time flag consumed by `/login`, clears the deadline, clears TanStack Query caches and signs out with `scope: 'local'`. Explicit `signOut()` cleans up push, releases its own active-session row and also uses local scope.
 - **Section tools** (`src/pages/rep/Section.tsx`, `SectionTimetable.tsx`, `SectionNotices.tsx`): tabs for overview, timetable editor (subjects + periods, add/edit/remove) and notice composer/recent notices; student `/timetable` renders the updated schedule including Sunday periods.
 - **Routing** (`src/App.tsx`): lazy-loaded pages behind `Suspense`; guards on session → profile → `must_change_password`; role-scoped routes inside `AppShell`:
@@ -153,6 +155,6 @@ Shared helpers live in `supabase/functions/_shared/` (`http.ts` CORS/origins, `a
 
 ## Verification
 
-- `src/lib/attendance.test.ts` - Vitest suite for formula boundary cases, thresholds, bands, rounding and summary helpers; `src/lib/sessionTimer.test.ts` covers the 3-minute student deadline formatting and `src/lib/sessionGuard.test.ts` covers reading `session_id` from access tokens (37 tests total).
+- `src/lib/attendance.test.ts` - Vitest suite for formula boundary cases, thresholds, bands, rounding and summary helpers; `src/lib/sessionTimer.test.ts` covers the 3-minute student deadline formatting, `src/lib/sessionGuard.test.ts` covers reading `session_id` from access tokens and `src/lib/sync.test.ts` covers the shared sync policy (42 tests total; see `docs/TESTING.md`).
 - `scripts/test-db.mjs` - in-process PGlite harness that applies all 15 migrations and the seed, then runs 129 checks covering schema, RLS isolation per role, formula parity with the client, risk crossing/notification behaviour, disputes, CR/LR timetable and notice RPCs, reports, admin RPCs, dispatch helpers, single-device session claim/replace/release/RLS rejection, service-role session helpers and `keep_alive()`.
 - `tsc --noEmit`, `eslint .`, and `vite build` (with PWA service worker generation) run cleanly in CI/local.
