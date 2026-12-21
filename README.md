@@ -38,7 +38,7 @@ The native companion in `android/` is written in Kotlin with Jetpack Compose and
 | UI | Jetpack Compose (Material 3), single-activity `MainActivity` |
 | minSdk | 26 (Android 8.0) |
 | targetSdk / compileSdk | 36 / 36 |
-| Version | `versionName = "1.2.3"`, `versionCode = 6` in `android/app/build.gradle.kts` (single source of truth) |
+| Version | `versionName = "1.2.4"`, `versionCode = 7` in `android/app/build.gradle.kts` (single source of truth) |
 | Storage | Encrypted SharedPreferences for the session/quick-sign-in token; Room for the offline attendance queue; plain SharedPreferences cache for widgets |
 | Background | WorkManager for periodic alert polling, offline sync, widget refresh and 12-hour update checks |
 | Home-screen widgets | Overall attendance widget and today's timetable widget (`com.studentattendance.app.widgets`), refreshed by a connected WorkManager job and on widget updates |
@@ -135,7 +135,7 @@ The app checks a stable GitHub Releases manifest (`latest.json`) for a newer `ve
 
 1. Compare `latest.json.versionCode` with `BuildConfig.VERSION_CODE`; show an **Update available** banner (dismissible per version) and the **Settings → App updates** card.
 2. Download `app-release.apk` with progress to the app cache, verify its SHA-256 and that it is signed by the same certificate as the installed app.
-3. Hand the verified APK to `PackageInstaller` (asking for "Install unknown apps" permission if needed) and let Android install it.
+3. Hand the verified APK to the system installer through a `FileProvider` URI (asking for "Install unknown apps" permission if needed) and let Android install it. This works on Xiaomi/MIUI, where direct `PackageInstaller` sessions are rejected.
 
 Automatic checks run on resume (throttled to at most every 6 hours) and via a 12-hour WorkManager periodic job; **Check for updates** in Settings is immediate. Releases are published by pushing a bumped `versionCode` to `main`, which triggers the **Android release** GitHub Actions workflow (signed APK + `latest.json` on a GitHub Release). Full details: [`docs/UPDATES.md`](docs/UPDATES.md) and [`docs/RELEASE.md`](docs/RELEASE.md).
 
@@ -190,7 +190,7 @@ android/
         admin/               AdminScreen, AdminStudentsTab, AdminImportTab, AdminRepsTab, AdminRulesTab
         reports/             ReportsScreen, ReportBody
       theme/                 Theme tokens + typography
-    update/                  UpdateManager, UpdateModels, UpdateUi, UpdateCheckWorker, UpdateInstallReceiver
+    update/                  UpdateManager, UpdateModels, UpdateUi, UpdateCheckWorker
     util/                    Core attendance maths/helpers, StudentSheetParser
   app/src/test/              SubjectOrderTest, UpdateModelsTest
 supabase/

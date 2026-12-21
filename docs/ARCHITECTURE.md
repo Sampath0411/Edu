@@ -97,10 +97,9 @@ Widget layouts live in `res/layout/widget_attendance.xml` and `widget_timetable.
 | File | Purpose |
 | --- | --- |
 | `UpdateModels.kt` | Pure-JVM update models (`UpdateInfo`, `UpdateState`), tolerant `latest.json` parser and SHA-256/byte formatting helpers; unit tested. |
-| `UpdateManager.kt` | Singleton update state machine: throttled background/manual checks, APK download with progress, SHA-256 + signer-certificate verification, `PackageInstaller` session and resume/install-failure handling. |
+| `UpdateManager.kt` | Singleton update state machine: throttled background/manual checks, APK download with progress, SHA-256 + signer-certificate verification, system-installer hand-off via `FileProvider` and resume handling. |
 | `UpdateUi.kt` | Compose UI: `UpdateBannerHost` (banner + update dialog, mounted in `SignedInShell`) and `UpdateSettingsCard` (Settings → App updates). |
 | `UpdateCheckWorker.kt` | `UpdateCheckWorker` coroutine worker + `UpdateScheduler` (12-hour unique periodic work with network constraint). |
-| `UpdateInstallReceiver.kt` | Receives `PackageInstaller` session status broadcasts and reports completion/failure back to `UpdateManager`. |
 
 ### `util` — pure helpers
 
@@ -234,7 +233,7 @@ Widget layouts live in `res/layout/widget_attendance.xml` and `widget_timetable.
 
 - `UpdateManager` checks `https://github.com/Sampath0411/Edu/releases/latest/download/latest.json` over HTTPS, compares `versionCode` with `BuildConfig.VERSION_CODE` and exposes `UpdateState` (`Idle`, `Checking`, `Available`, `Downloading`, `Verifying`, `ReadyToInstall`, `NeedsPermission`, `Installing`, `UpToDate`, `Error`).
 - Automatic checks: `onAppResumed` (install continuation + throttled check at most every 6 hours via `SharedPreferences("app_update_prefs")`) and `UpdateCheckWorker` (12-hour periodic work). Manual checks from Settings always run and surface errors.
-- Download verifies SHA-256 from `latest.json`, reuses a cached valid APK, and checks the APK signing certificate matches the installed app before handing it to `PackageInstaller`; `UpdateInstallReceiver` reports the install result. Banners are dismissible per `versionCode`.
+- Download verifies SHA-256 from `latest.json`, reuses a cached valid APK, and checks the APK signing certificate matches the installed app before launching the system installer with a `FileProvider` content URI. Banners are dismissible per `versionCode`.
 - UI hooks: `UpdateBannerHost()` in `AppRoot.SignedInShell` and `UpdateSettingsCard()` in `SettingsScreen`. Full state machine and security notes: [`UPDATES.md`](UPDATES.md); signing/release workflow: [`RELEASE.md`](RELEASE.md).
 
 ## Startup splash

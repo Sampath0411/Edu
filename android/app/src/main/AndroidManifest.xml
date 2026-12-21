@@ -30,11 +30,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Receives PackageInstaller status for in-app updates (explicit PendingIntent). -->
-        <receiver
-            android:name=".update.UpdateInstallReceiver"
-            android:exported="false" />
-
         <!-- Home-screen widgets: overall attendance and today's timetable. -->
         <receiver
             android:name=".widgets.AttendanceWidgetProvider"

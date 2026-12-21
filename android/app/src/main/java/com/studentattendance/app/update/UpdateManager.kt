@@ -1,15 +1,15 @@
 package com.studentattendance.app.update
 
-import android.app.PendingIntent
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
-import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import com.studentattendance.app.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,15 +30,15 @@ import java.util.concurrent.TimeUnit
 /**
  * In-app updater: checks the GitHub release's `latest.json`, downloads the signed
  * APK with progress, verifies SHA-256 + signing certificate and hands the file to
- * the system PackageInstaller.
+ * the system package installer through a FileProvider URI.
  *
  * All public entry points are safe to call from the main thread; network and disk
  * work runs on [Dispatchers.IO] and state is published through [state].
  */
 object UpdateManager {
     const val LATEST_JSON_URL = "https://github.com/Sampath0411/Edu/releases/latest/download/latest.json"
-    const val ACTION_INSTALL_STATUS = "com.studentattendance.app.update.INSTALL_STATUS"
     const val CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
+    private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 
     private const val PREFS_NAME = "app_update_prefs"
     private const val KEY_LAST_CHECK = "last_check_ms"
@@ -56,8 +56,6 @@ object UpdateManager {
     val dismissedVersion: StateFlow<Int> = _dismissedVersion.asStateFlow()
 
     @Volatile private var boundContext: Context? = null
-    @Volatile private var failureInfo: UpdateInfo? = null
-    @Volatile private var activeSessionId: Int = -1
 
     private val apiClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -395,59 +393,77 @@ object UpdateManager {
             return
         }
         try {
-            commitInstallSession(context, info, apkFile)
-        } catch (e: Throwable) {
+            launchSystemInstaller(context, apkFile)
+            _state.value = UpdateState.Installing(info)
+        } catch (_: Throwable) {
             _state.value = UpdateState.Error(
-                "Could not start the installer${e.message?.let { ": $it" } ?: ""}. Please try again.",
+                "Could not open the Android installer. Please try again.",
                 info,
             )
         }
     }
 
-    private fun commitInstallSession(context: Context, info: UpdateInfo, apkFile: File) {
-        val installer = context.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setSize(apkFile.length())
-        }
-        val sessionId = installer.createSession(params)
-        activeSessionId = sessionId
-        failureInfo = info
-        _state.value = UpdateState.Installing(info)
-        val session = installer.openSession(sessionId)
-        try {
-            session.openWrite("base.apk", 0L, apkFile.length()).use { out ->
-                apkFile.inputStream().use { input -> input.copyTo(out) }
-                session.fsync(out)
-            }
-            val statusIntent = Intent(context, UpdateInstallReceiver::class.java).apply {
-                action = ACTION_INSTALL_STATUS
-                setPackage(context.packageName)
-                putExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId)
-            }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-            val pending = PendingIntent.getBroadcast(context, sessionId, statusIntent, flags)
-            session.commit(pending.intentSender)
-        } catch (e: Throwable) {
+    /**
+     * Hands the verified APK to the system package installer through a FileProvider URI.
+     *
+     * PackageInstaller sessions are rejected on Xiaomi/MIUI ("Install Reject", permission
+     * denied) because MIUI only allows its own system installer packages to commit an
+     * install. Launching the system installer activity with a readable content URI goes
+     * through the allow-listed installer package on every OEM.
+     */
+    private fun launchSystemInstaller(context: Context, apkFile: File) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+        var lastError: Throwable? = null
+        for (intent in installerIntents(context, uri)) {
             try {
-                session.abandon()
-            } catch (_: Throwable) {
-            }
-            abandonSession(installer)
-            _state.value = UpdateState.Error("Could not prepare the update for installation. Please try again.", info)
-        } finally {
-            try {
-                session.close()
-            } catch (_: Throwable) {
+                context.startActivity(intent)
+                return
+            } catch (e: Throwable) {
+                lastError = e
             }
         }
+        throw lastError ?: IllegalStateException("No Android installer is available.")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installerIntents(context: Context, uri: Uri): List<Intent> {
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+        fun base(action: String) = Intent(action).apply {
+            setDataAndType(uri, APK_MIME_TYPE)
+            addFlags(flags)
+            clipData = ClipData.newRawUri("update", uri)
+        }
+        val isMiui = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) ||
+            Build.BRAND.equals("Xiaomi", ignoreCase = true) ||
+            Build.BRAND.equals("Redmi", ignoreCase = true) ||
+            Build.BRAND.equals("POCO", ignoreCase = true)
+        val packages = if (isMiui) {
+            listOf("com.miui.packageinstaller", "com.google.android.packageinstaller", "com.android.packageinstaller")
+        } else {
+            listOf("com.google.android.packageinstaller", "com.android.packageinstaller", "com.miui.packageinstaller")
+        }
+        val intents = ArrayList<Intent>(packages.size * 2 + 2)
+        for (pkg in packages) intents.add(base(Intent.ACTION_VIEW).setPackage(pkg))
+        intents.add(base(Intent.ACTION_VIEW))
+        for (pkg in packages) {
+            intents.add(
+                base(Intent.ACTION_INSTALL_PACKAGE)
+                    .setPackage(pkg)
+                    .putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.packageName),
+            )
+        }
+        intents.add(
+            base(Intent.ACTION_INSTALL_PACKAGE)
+                .putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, context.packageName),
+        )
+        return intents
     }
 
     // --- Install hand-off ---------------------------------------------------
 
     /**
-     * Advances the install step: starts the PackageInstaller for a ready APK, or opens
-     * the "Install unknown apps" screen when the permission is still missing.
+     * Advances the install step: opens the system installer for a ready APK, or
+     * opens the "Install unknown apps" permission screen when it is still missing.
      */
     fun installReady(context: Context) {
         val c = app(context)
@@ -509,7 +525,6 @@ object UpdateManager {
             }
             is UpdateState.Installing -> {
                 // The process is still alive, so the install did not complete (cancelled or failed quietly).
-                abandonActiveSession(c)
                 val apk = apkFile(c, current.info.versionCode)
                 _state.value = if (apk.isFile) {
                     UpdateState.ReadyToInstall(current.info, apk.absolutePath)
@@ -538,32 +553,6 @@ object UpdateManager {
                 }
             }
             else -> Unit
-        }
-    }
-
-    /** Called by [UpdateInstallReceiver] when the system reports an install failure. */
-    fun onInstallFailed(message: String) {
-        activeSessionId = -1
-        val info = failureInfo
-        _state.value = UpdateState.Error(message, info)
-    }
-
-    private fun abandonSession(installer: PackageInstaller) {
-        val id = activeSessionId
-        activeSessionId = -1
-        if (id >= 0) {
-            try {
-                installer.abandonSession(id)
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    private fun abandonActiveSession(context: Context) {
-        try {
-            abandonSession(context.packageManager.packageInstaller)
-        } catch (_: Throwable) {
-            activeSessionId = -1
         }
     }
 

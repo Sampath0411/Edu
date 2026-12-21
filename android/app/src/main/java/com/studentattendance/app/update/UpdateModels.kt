@@ -65,7 +65,7 @@ sealed interface UpdateState {
     /** Android needs the user to allow "Install unknown apps" for this app. */
     data class NeedsPermission(val info: UpdateInfo) : UpdateState
 
-    /** The PackageInstaller session was committed; the system installer is taking over. */
+    /** The system installer was opened; awaiting the user's confirmation. */
     data class Installing(val info: UpdateInfo) : UpdateState
 
     /** The installed app is already the newest published version. */

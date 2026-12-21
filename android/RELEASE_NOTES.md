@@ -1,3 +1,8 @@
+## What's new in 1.2.4
+
+- **In-app install fixed on Xiaomi / MIUI (POCO, Redmi)** - the updater now hands the verified APK to the phone's system installer instead of opening a direct install session, which MIUI was rejecting with "Permission Denied". After installing this release once, future in-app updates install normally.
+- **One-time manual install from older versions** - devices on v1.2.3 or earlier still have the old installer step. If in-app update reports **"The update could not be installed"**, open the GitHub Releases page, download `app-release.apk` for v1.2.4 and install it once; later updates work in-app.
+
 ## What's new in 1.2.3
 
 - **CR/LR attendance tracking** - class representatives are now part of their section's marking roster, attendance reports and risk tracking, so they can mark their own status just like any other student. Their names show a CR or LR badge on the marking screen, and they receive the same risk alerts as students.

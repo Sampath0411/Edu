@@ -10,9 +10,8 @@ Companion to [`RELEASE.md`](RELEASE.md). Everything here is in
 | File | Responsibility |
 | --- | --- |
 | `UpdateModels.kt` | `UpdateInfo`, `UpdateState` (sealed interface), `UpdateJson.parse` (tolerant `latest.json` parser), `UpdateFormat` (SHA-256, byte formatting). Pure JVM — no Android imports, unit tested. |
-| `UpdateManager.kt` | Singleton `object`. `state: StateFlow<UpdateState>`, `dismissedVersion: StateFlow<Int>`, `checkInBackground`, `checkNow(context, force)`, `downloadUpdate`, `installReady`, `onAppResumed`, `onInstallFailed`, `dismissBanner`, `openInstallPermissionSettings`. OkHttp check/download, SHA-256, signer-cert check, PackageInstaller session, SharedPreferences throttle. |
+| `UpdateManager.kt` | Singleton `object`. `state: StateFlow<UpdateState>`, `dismissedVersion: StateFlow<Int>`, `checkInBackground`, `checkNow(context, force)`, `downloadUpdate`, `installReady`, `onAppResumed`, `dismissBanner`, `openInstallPermissionSettings`. OkHttp check/download, SHA-256, signer-cert check, system-installer launch through a `FileProvider` URI, SharedPreferences throttle. |
 | `UpdateCheckWorker.kt` | `UpdateCheckWorker` (`CoroutineWorker`) + `UpdateScheduler.schedule` (12 h unique periodic work, network constraint, `KEEP`). |
-| `UpdateInstallReceiver.kt` | Manifest-declared `BroadcastReceiver` for PackageInstaller status: starts the confirmation activity on `STATUS_PENDING_USER_ACTION`, maps `STATUS_FAILURE*` to readable messages. |
 | `UpdateUi.kt` | `UpdateBannerHost()` (banner + dialog; called from `SignedInShell` in `AppRoot.kt`), `UpdateSettingsCard()` (called from `SettingsScreen.kt`). Uses existing `ui/components` (`AppCard`, `AppButton`, `Badge`, `Notice`, `AlertDialogStyled`) and `ui/theme` tokens. |
 
 ## State machine
@@ -32,10 +31,9 @@ Available(info)
                                         └─ OK ──► ReadyToInstall(info, apkPath)
                                                     ├─ canRequestPackageInstalls() == false ──► NeedsPermission(info)
                                                     │        └─ Allow installs → system settings → onAppResumed() → retries
-                                                    └─ commit PackageInstaller session ──► Installing(info)
-                                                              ├─ STATUS_PENDING_USER_ACTION → system confirmation activity
-                                                              ├─ STATUS_FAILURE* → Error(msg, info)
-                                                              └─ cancelled → onAppResumed() → ReadyToInstall / Available
+                                                    └─ launch system installer with FileProvider URI ──► Installing(info)
+                                                              ├─ user confirms → Android replaces the app
+                                                              └─ cancelled/failed → onAppResumed() → ReadyToInstall / Available
 ```
 
 `UpdateState.infoOrNull` gives the `UpdateInfo` for every update-bearing state;
@@ -53,7 +51,7 @@ progress (`Downloading`, `Verifying`, `ReadyToInstall`, `NeedsPermission`,
   the file. Mismatch deletes the download.
 - **Authenticity**: every signer certificate SHA-256 of the downloaded APK must be
   present in the installed app's signing certificate set (including the rotation
-  history on API 28+). This is what makes the PackageInstaller install succeed and
+  history on API 28+). This is what makes the system installer accept the update and
   prevents installing a foreign APK from a tampered manifest/network cache.
 - **No silent installs**: the system installer confirmation is always shown; the
   "Install unknown apps" permission is requested through system settings only when

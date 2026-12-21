@@ -15,7 +15,7 @@ bump versionCode/versionName  ──►  push to main  ──►  GitHub Actions
                     installed app (older) ────┘  GET /releases/latest/download/latest.json
                       versionCode newer? → "Update available" banner
                       → download APK with progress → verify SHA-256 + signing cert
-                      → PackageInstaller ("Install unknown apps" permission) → Android installs it
+                      → system installer ("Install unknown apps" permission) → Android installs it
 ```
 
 | Piece | Location |
@@ -28,7 +28,7 @@ bump versionCode/versionName  ──►  push to main  ──►  GitHub Actions
 | Helper scripts | `scripts/release/bump-version.mjs`, `read-version.mjs`, `generate-latest-json.mjs` |
 | In-app updater | `android/app/src/main/java/com/studentattendance/app/update/` |
 | Update UI | `update/UpdateUi.kt` → `UpdateBannerHost()` (called from `ui/AppRoot.kt`), `UpdateSettingsCard()` (called from `ui/screens/SettingsScreen.kt`) |
-| Manifest additions | `REQUEST_INSTALL_PACKAGES`, `.update.UpdateInstallReceiver` |
+| Manifest additions | `REQUEST_INSTALL_PACKAGES`, existing `FileProvider` (path `cache/updates/`) |
 | Tests | `android/app/src/test/java/com/studentattendance/app/update/UpdateModelsTest.kt` |
 
 Manifest URL hard-coded in the app (`UpdateManager.LATEST_JSON_URL`):
@@ -223,12 +223,14 @@ class-by-class map).
    on API 28+, `GET_SIGNATURES` on API 26–27) must match the installed app's signing
    certificate (`getPackageInfo`). A mismatch deletes the APK and shows a clear
    message telling the student to uninstall the old app once.
-6. **Install** — `PackageInstaller` session (`MODE_FULL_INSTALL`), APK streamed into
-   `session.openWrite("base.apk", ...)`, `session.commit(PendingIntent)` pointing at
-   `.update.UpdateInstallReceiver` (manifest-declared, `exported="false"`). The
-   receiver starts the system confirmation activity on `STATUS_PENDING_USER_ACTION`
-   and maps failures to readable error states on `STATUS_FAILURE*`. No FileProvider
-   is needed because the APK is passed through PackageInstaller, not a content URI.
+6. **Install** - the verified APK is shared with the system installer through the app's
+   `FileProvider` (`cache/updates/` -> `content://<applicationId>.fileprovider/updates/...`)
+   with `FLAG_GRANT_READ_URI_PERMISSION`. The updater targets the OEM package installer
+   (`com.miui.packageinstaller` first on Xiaomi, then `com.google.android.packageinstaller`
+   and `com.android.packageinstaller`, with implicit `ACTION_VIEW` and
+   `ACTION_INSTALL_PACKAGE` fallbacks). On Xiaomi/MIUI this is required because direct
+   `PackageInstaller` sessions from third-party UIDs are rejected with "Permission
+   Denied"; routing through the system installer package works on every OEM.
 7. **"Install unknown apps" permission** — `REQUEST_INSTALL_PACKAGES` is declared in
    the manifest. If `packageManager.canRequestPackageInstalls()` is false the state
    becomes `NeedsPermission`; **Allow installs** opens
