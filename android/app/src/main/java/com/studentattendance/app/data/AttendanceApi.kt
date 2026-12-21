@@ -303,10 +303,18 @@ class AttendanceApi(private val api: SupabaseService) {
         listOf("select" to "*", "id" to "eq.$sectionId"),
     )
 
-    suspend fun fetchSectionRoster(sectionId: String): List<Profile> = api.selectList(
-        "profiles",
-        listOf("select" to "*", "section_id" to "eq.$sectionId", "role" to "eq.student", "order" to "reg_no.asc"),
-    )
+    suspend fun fetchSectionRoster(sectionId: String, includeReps: Boolean = false): List<Profile> {
+        val params = mutableListOf("select" to "*", "section_id" to "eq.$sectionId")
+        // CR/LR accounts are students too, so marking rosters include them. Admin
+        // lists keep students only (representatives have their own management UI).
+        if (includeReps) {
+            params.add("role" to "in.(student,cr,lr)")
+        } else {
+            params.add("role" to "eq.student")
+        }
+        params.add("order" to "reg_no.asc")
+        return api.selectList("profiles", params)
+    }
 
     suspend fun fetchSectionReps(sectionId: String): List<RepWithProfile> {
         val reps = api.selectList<SectionRep>(

@@ -155,7 +155,7 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
         vm.api.fetchTimetable(sectionId)
     }
     val rosterHandle = useAsync("mark-roster", sectionId, state.dataVersion) {
-        vm.api.fetchSectionRoster(sectionId)
+        vm.api.fetchSectionRoster(sectionId, includeReps = true)
     }
     val holidaysHandle = useAsync("mark-holidays", state.dataVersion) {
         try {

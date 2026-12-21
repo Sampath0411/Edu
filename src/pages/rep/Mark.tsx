@@ -162,7 +162,7 @@ export default function MarkAttendancePage() {
   // Queries ------------------------------------------------------------------
   const subjectsQuery = useSectionSubjects(sectionId, true);
   const timetableQuery = useTimetable(sectionId);
-  const rosterQuery = useSectionRoster(sectionId, Boolean(sectionId));
+  const rosterQuery = useSectionRoster(sectionId, Boolean(sectionId), true);
   const holidaysQuery = useHolidays();
   const sessionsQuery = useSectionSessions(sectionId, date, date);
   const recordsQuery = useSectionRecords(sectionId, date, date);
@@ -1033,6 +1033,9 @@ export default function MarkAttendancePage() {
                                 <div className="min-w-0 flex-1">
                                   <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-ink">
                                     <span className="truncate">{student.full_name}</span>
+                                    {student.role !== 'student' ? (
+                                      <Badge tone="accent">{student.role === 'lr' ? 'LR' : 'CR'}</Badge>
+                                    ) : null}
                                     {changed ? (
                                       <span className="text-[0.6875rem] font-bold tracking-wide text-accent uppercase">
                                         Changed

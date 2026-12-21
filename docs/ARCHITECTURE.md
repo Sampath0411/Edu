@@ -178,7 +178,7 @@ Widget layouts live in `res/layout/widget_attendance.xml` and `widget_timetable.
 | File | Purpose |
 | --- | --- |
 | `AdminScreen.kt` | Admin container with tabs (Students, Import, Representatives, Rules) and section ordering helper. |
-| `AdminStudentsTab.kt` | Student roster, section assignment/move, password reset and date field helper. |
+| `AdminStudentsTab.kt` | Student roster, add-one-student-at-a-time dialog with issued credentials, section assignment/move, password reset and date field helper. |
 | `AdminImportTab.kt` | CSV/XLSX import sheet parsing preview, credential outcomes and file naming helper. |
 | `AdminRepsTab.kt` | CR/LR seat creation, assignment and removal. |
 | `AdminRulesTab.kt` | Thresholds, excused-count toggle and timezone rules. |

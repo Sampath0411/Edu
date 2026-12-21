@@ -2,7 +2,7 @@
 
 A phone-first university attendance system for students, class representatives (CR/LR) and administrators. It ships as an installable React PWA and a native Android app, both backed by the same Supabase project (Postgres, Auth, RLS, Edge Functions, pg_cron).
 
-Students sign in with a register number, see their attendance against the 75% / 80% bands, get warned **once** when they drop into a risk band, and can raise disputes. CRs and LRs mark attendance for their own section (including offline), manage sessions, edit their section timetable, publish notices and resolve disputes. Admins manage sections, students, imports, representatives and rules. Student sessions last 3 minutes with a live countdown before signing out automatically. Every account can be signed in on **one device at a time**: the latest sign-in succeeds and the older device is signed out automatically.
+Students sign in with a register number, see their attendance against the 75% / 80% bands, get warned **once** when they drop into a risk band, and can raise disputes. CRs and LRs mark attendance for their own section (including themselves in the roster and their own risk tracking), manage sessions, edit their section timetable, publish notices and resolve disputes. Admins manage sections, students (including adding one student at a time), imports, representatives and rules. Student sessions last 3 minutes with a live countdown before signing out automatically. Every account can be signed in on **one device at a time**: the latest sign-in succeeds and the older device is signed out automatically.
 
 **Live web app:** <https://student-attendance-ef3.pages.dev>
 
@@ -20,11 +20,11 @@ Students sign in with a register number, see their attendance against the 75% / 
 - **One notification per crossing** - safe → warning → danger emits one in-app notification per downward crossing; recovery resets silently. Delivered in-app, then Web Push, then email fallback (Resend) via `notify-dispatch`.
 - **Attendance marking** - timetable slots or extra/substitute classes, bulk present default, per-student present/absent/OD/medical, edit reasons, cancel/holiday/reopen with audit trail, and an offline queue on both web (IndexedDB) and Android (Room).
 - **Disputes** - students dispute a record; their section CR/LR approves or rejects with a notification back.
-- **CR/LR section tools** - manage the section's subjects, weekly timetable periods and notices (notices fan out to every current student in the section). CR/LRs can also add students to their own section (register numbers must be in `325506402001`–`325506402600`), move students between sections, and remove students from their section.
+- **CR/LR section tools** - manage the section's subjects, weekly timetable periods and notices (notices fan out to every current student in the section). CR/LRs can also add students to their own section (register numbers must be in `325506402001`-`325506402600`), move students between sections, and remove students from their section. CR/LR accounts are enrolled like students and appear in marking rosters, attendance reports and risk tracking so representatives can mark their own status.
 - **Personal student QR** - every student has a QR code in Settings/profile encoding `student-attendance:student:<reg_no>`, shown on web and generated natively on Android.
 - **Fingerprint prompt** - the home screen asks to turn on fingerprint / quick sign-in only while quick sign-in is off; it disappears once enabled.
 - **Reports** - per-section summary, subject averages, student × subject matrix, date-range presets, Excel (`.xlsx`) and PDF export (web and Android share the same report RPC data).
-- **Admin** - sections, student roster with enrollment history, CSV/XLSX import with preview, CR/LR seat management, thresholds and rules.
+- **Admin** - sections, student roster with enrollment history, add-one-student-at-a-time with details, CSV/XLSX import with preview, CR/LR seat management, thresholds and rules.
 - **Device signal** - FingerprintJS visitor ID is HMAC-hashed server-side and shown only as a short reference for suspicious-activity review; it never auto-blocks.
 - **PWA** - installable, offline app shell, Web Push notifications, update prompt.
 
@@ -38,7 +38,7 @@ The native companion in `android/` is written in Kotlin with Jetpack Compose and
 | UI | Jetpack Compose (Material 3), single-activity `MainActivity` |
 | minSdk | 26 (Android 8.0) |
 | targetSdk / compileSdk | 36 / 36 |
-| Version | `versionName = "1.2.0"`, `versionCode = 3` in `android/app/build.gradle.kts` (single source of truth) |
+| Version | `versionName = "1.2.3"`, `versionCode = 6` in `android/app/build.gradle.kts` (single source of truth) |
 | Storage | Encrypted SharedPreferences for the session/quick-sign-in token; Room for the offline attendance queue; plain SharedPreferences cache for widgets |
 | Background | WorkManager for periodic alert polling, offline sync, widget refresh and 12-hour update checks |
 | Home-screen widgets | Overall attendance widget and today's timetable widget (`com.studentattendance.app.widgets`), refreshed by a connected WorkManager job and on widget updates |

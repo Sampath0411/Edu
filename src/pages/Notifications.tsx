@@ -79,9 +79,9 @@ export default function NotificationsPage() {
     if (target && target !== '/notifications') navigate(target);
   }
 
-  // Students never receive attendance alerts for staff functions; keep copy role-neutral.
+  // CR/LR accounts are students too, so they see the same attendance-alert copy.
   const contextLine =
-    profile?.role === 'student'
+    profile?.role === 'student' || profile?.role === 'cr' || profile?.role === 'lr'
       ? 'Warnings and alerts arrive here the moment your attendance drops into a new band.'
       : 'Attendance alerts, dispute updates and new-device notices appear here.';
 
@@ -149,7 +149,7 @@ export default function NotificationsPage() {
               icon={BellOff}
               title="No alerts yet"
               description={
-                profile?.role === 'student'
+                profile?.role === 'student' || profile?.role === 'cr' || profile?.role === 'lr'
                   ? "You'll be notified here if your attendance falls into the warning or at-risk band."
                   : 'When something needs your attention, it will show up here.'
               }

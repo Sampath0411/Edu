@@ -353,12 +353,45 @@ try {
   // --- Reports / overview ----------------------------------------------------
   await become('authenticated', ID.crA);
   const overview = await rpc('get_section_overview', [ID.sectionA]);
-  ok('overview lists section students with counts', overview.students.length === 2 && overview.students.find((s) => s.reg_no === 'S001').total === 9);
+  ok('overview lists section students and representatives with counts', overview.students.length === 4 && overview.students.find((s) => s.reg_no === 'S001').total === 9 && overview.students.some((s) => s.reg_no === 'CRA') && overview.students.some((s) => s.reg_no === 'LRA'));
   const report = await rpc('get_section_report', [ID.sectionA, dates[0], dates[2]]);
-  ok('report has students, subjects and matrix', report.students.length === 2 && report.subjects.length === 2 && report.matrix.length === 4);
+  ok('report has students, subjects and matrix', report.students.length === 4 && report.subjects.length === 2 && report.matrix.length === 8);
   const s1Report = report.students.find((s) => s.reg_no === 'S001');
   ok('report totals match', s1Report.total === 9 && s1Report.attended === 7, JSON.stringify(s1Report));
   await deny(`select public.get_section_report($1, '2026-12-01', '2026-12-02')`, [ID.sectionB], /own section/i, 'CR A cannot read section B report');
+
+  // --- CR/LR attendance: representatives are students too --------------------
+  const repSession = await rpc('save_attendance_batch', [
+    ID.sectionA,
+    JSON.stringify(sessionPayload(1, '2026-12-10')),
+    JSON.stringify([
+      { student_id: ID.crA, status: 'present' },
+      { student_id: ID.lrA, status: 'present' },
+      { student_id: ID.s1, status: 'present' },
+      { student_id: ID.s2, status: 'present' },
+    ]),
+    null,
+  ]);
+  ok('CR marks their own attendance in the section batch', Boolean(repSession.session_id), JSON.stringify(repSession));
+  await become('authenticated', ID.crA);
+  const crAtt = await rpc('get_my_attendance');
+  ok('CR has a personal attendance record', crAtt.overall.total === 10 && crAtt.overall.attended === 1, JSON.stringify(crAtt.overall));
+  await become('authenticated', ID.lrA);
+  const lrAtt = await rpc('get_my_attendance');
+  ok('LR has a personal attendance record', lrAtt.overall.total === 10 && lrAtt.overall.attended === 1, JSON.stringify(lrAtt.overall));
+  await asPostgres();
+  const repRisk = await q(`select profile_id, state from public.attendance_risk_state where profile_id in ($1,$2) order by profile_id`, [ID.crA, ID.lrA]);
+  ok('CR/LR risk states are tracked', repRisk.length === 2 && repRisk.every((r) => r.state === 'danger'), JSON.stringify(repRisk));
+  const repNotes = await q(`select profile_id, type from public.notifications where profile_id in ($1,$2) and type = 'attendance_danger'`, [ID.crA, ID.lrA]);
+  ok('CR/LR receive risk alerts like students', repNotes.length === 2, JSON.stringify(repNotes));
+  await become('authenticated', ID.crA);
+  const repOverview = await rpc('get_section_overview', [ID.sectionA]);
+  const crRow = repOverview.students.find((s) => s.reg_no === 'CRA');
+  const lrRow = repOverview.students.find((s) => s.reg_no === 'LRA');
+  ok('overview includes CR/LR self attendance', crRow.total === 10 && crRow.attended === 1 && lrRow.total === 10 && lrRow.attended === 1, JSON.stringify({ crRow, lrRow }));
+  const repReport = await rpc('get_section_report', [ID.sectionA, dates[0], '2026-12-10']);
+  const crReport = repReport.students.find((s) => s.reg_no === 'CRA');
+  ok('report includes CR/LR attendance', repReport.students.length === 4 && crReport.total === 10 && crReport.attended === 1, JSON.stringify(crReport));
 
   // --- Suspicious devices ----------------------------------------------------
   await asPostgres();

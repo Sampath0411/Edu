@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.studentattendance.app.data.ImportRowPayload
 import com.studentattendance.app.data.Profile
 import com.studentattendance.app.data.Section
 import com.studentattendance.app.data.TempCredentials
@@ -66,7 +68,10 @@ import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.formatDate
 import com.studentattendance.app.util.isValidIsoDate
 import com.studentattendance.app.util.todayIn
+import com.studentattendance.app.util.validateImportRow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
@@ -126,6 +131,65 @@ internal fun AdminStudentsTab(
     var moveError by remember { mutableStateOf<String?>(null) }
     var moving by remember { mutableStateOf(false) }
     var movePickerOpen by remember { mutableStateOf(false) }
+
+    var addOpen by remember { mutableStateOf(false) }
+    var addRegNo by remember { mutableStateOf("") }
+    var addFullName by remember { mutableStateOf("") }
+    var addEmail by remember { mutableStateOf("") }
+    var addError by remember { mutableStateOf<String?>(null) }
+    var adding by remember { mutableStateOf(false) }
+
+    fun openAddStudent() {
+        addRegNo = ""
+        addFullName = ""
+        addEmail = ""
+        addError = null
+        addOpen = true
+    }
+
+    fun submitAdd() {
+        if (adding) return
+        val rowError = validateImportRow(addRegNo, addFullName, addEmail)
+        if (rowError != null) {
+            addError = rowError
+            return
+        }
+        addError = null
+        adding = true
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    vm.api.importStudents(
+                        section.id,
+                        listOf(
+                            ImportRowPayload(
+                                regNo = addRegNo.trim(),
+                                fullName = addFullName.trim(),
+                                contactEmail = addEmail.trim().ifEmpty { null },
+                            ),
+                        ),
+                    )
+                }
+                val created = result.created.firstOrNull()
+                if (created == null) {
+                    addError = result.failed.firstOrNull()?.error ?: "The student could not be added."
+                } else {
+                    addOpen = false
+                    addRegNo = ""
+                    addFullName = ""
+                    addEmail = ""
+                    addError = null
+                    onIssued(listOf(TempCredentials(created.regNo, created.fullName, created.tempPassword)))
+                    vm.toast("${created.fullName} added to ${result.section.name.ifEmpty { section.name }}.")
+                    vm.bumpDataVersion()
+                }
+            } catch (e: Throwable) {
+                addError = errorMessage(e, "Could not add the student.")
+            } finally {
+                adding = false
+            }
+        }
+    }
 
     val otherSections = allSections.filter { it.id != section.id }
     val visible = remember(students, search) {
@@ -211,6 +275,64 @@ internal fun AdminStudentsTab(
         tone = "danger",
         loading = resetting,
     )
+
+    if (addOpen) {
+        AlertDialogStyled(
+            title = "Add student to ${section.name}",
+            onDismiss = { if (!adding) addOpen = false },
+            description = "Create one student account with their details. They will be asked to choose a new password on first sign-in.",
+            content = {
+                Field(label = "Register number", hint = "For example 23CS110. Must be unique.") {
+                    AppInput(
+                        value = addRegNo,
+                        onValueChange = { if (it.length <= 32) addRegNo = it.uppercase(Locale.US) },
+                        placeholder = "23CS110",
+                        enabled = !adding,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Field(label = "Full name") {
+                    AppInput(
+                        value = addFullName,
+                        onValueChange = { if (it.length <= 120) addFullName = it },
+                        placeholder = "Student's full name",
+                        enabled = !adding,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Field(
+                    label = "Contact email (optional)",
+                    hint = "Used only for attendance alerts if push is unavailable.",
+                ) {
+                    AppInput(
+                        value = addEmail,
+                        onValueChange = { if (it.length <= 254) addEmail = it },
+                        placeholder = "name@example.com",
+                        enabled = !adding,
+                    )
+                }
+                if (addError != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Notice(addError ?: "", tone = "danger")
+                }
+            },
+            footer = {
+                AppButton(
+                    text = "Cancel",
+                    onClick = { addOpen = false },
+                    variant = ButtonVariant.GHOST,
+                    enabled = !adding,
+                )
+                Spacer(Modifier.width(8.dp))
+                AppButton(
+                    text = "Add student",
+                    onClick = { submitAdd() },
+                    icon = Icons.Outlined.PersonAdd,
+                    loading = adding,
+                )
+            },
+        )
+    }
 
     val pendingMove = moveTarget
     if (pendingMove != null) {
@@ -316,6 +438,14 @@ internal fun AdminStudentsTab(
                     onValueChange = { search = it },
                     placeholder = "Search name, reg no, email",
                 )
+                Spacer(Modifier.height(10.dp))
+                AppButton(
+                    text = "Add student",
+                    onClick = { openAddStudent() },
+                    variant = ButtonVariant.SECONDARY,
+                    size = ButtonSize.SM,
+                    icon = Icons.Outlined.PersonAdd,
+                )
             }
             DividerLine()
             when {
@@ -330,7 +460,15 @@ internal fun AdminStudentsTab(
                 students.isEmpty() -> EmptyState(
                     icon = Icons.Outlined.Person,
                     title = "No students in this section yet",
-                    description = "Use the Import tab to add students from a CSV or Excel sheet. Each one gets their own temporary password.",
+                    description = "Add one student at a time with their details, or use the Import tab for a CSV or Excel sheet. Each one gets their own temporary password.",
+                    action = {
+                        AppButton(
+                            text = "Add student",
+                            onClick = { openAddStudent() },
+                            size = ButtonSize.SM,
+                            icon = Icons.Outlined.PersonAdd,
+                        )
+                    },
                 )
                 visible.isEmpty() -> EmptyState(
                     icon = Icons.Outlined.Search,

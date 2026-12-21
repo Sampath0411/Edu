@@ -231,11 +231,62 @@ function StudentsTab({
   const rosterQuery = useSectionRoster(section.id, true);
   const sectionsQuery = useSections();
   const [search, setSearch] = useState('');
+  const [addOpen, setAddOpen] = useState(false);
+  const [addRegNo, setAddRegNo] = useState('');
+  const [addFullName, setAddFullName] = useState('');
+  const [addEmail, setAddEmail] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
   const [resetTarget, setResetTarget] = useState<Profile | null>(null);
   const [moveTarget, setMoveTarget] = useState<Profile | null>(null);
   const [moveSectionId, setMoveSectionId] = useState('');
   const [moveDate, setMoveDate] = useState(() => todayIn(settings.timezone));
   const [moveError, setMoveError] = useState<string | null>(null);
+
+  const addMutation = useMutation({
+    mutationFn: async () => {
+      const regNoError = validateRegNo(addRegNo);
+      if (regNoError) throw new Error(regNoError.replace('your register number', 'the register number'));
+      const emailError = validateEmail(addEmail);
+      if (emailError) throw new Error(emailError);
+      const fullName = addFullName.trim().replace(/\s+/g, ' ');
+      if (fullName.length < 2) throw new Error('Enter the student’s full name.');
+      const result = await importStudents(section.id, [
+        {
+          reg_no: addRegNo.trim().toUpperCase(),
+          full_name: fullName,
+          contact_email: addEmail.trim() || null,
+        },
+      ]);
+      if (result.created.length === 0) {
+        throw new Error(result.failed[0]?.error ?? 'The student could not be added.');
+      }
+      return result;
+    },
+    onSuccess: async (result) => {
+      const created = result.created[0];
+      setAddOpen(false);
+      setAddRegNo('');
+      setAddFullName('');
+      setAddEmail('');
+      setAddError(null);
+      onIssued(result.created.map(({ reg_no, full_name, temp_password }) => ({ reg_no, full_name, temp_password })));
+      toast(`${created.full_name} added to ${result.section.name}.`, 'success');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['profiles'] }),
+        queryClient.invalidateQueries({ queryKey: ['overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['report'] }),
+      ]);
+    },
+    onError: (error) => setAddError(errorMessage(error, 'Could not add the student.')),
+  });
+
+  function openAddStudent() {
+    setAddRegNo('');
+    setAddFullName('');
+    setAddEmail('');
+    setAddError(null);
+    setAddOpen(true);
+  }
 
   const resetMutation = useMutation({
     mutationFn: (profileId: string) => resetPassword(profileId),
@@ -312,19 +363,24 @@ function StudentsTab({
               {students.length} {students.length === 1 ? 'student' : 'students'} · Year {section.year} · {section.department}
             </p>
           </div>
-          <div className="relative sm:w-64">
-            <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
-            <label htmlFor="admin-student-search" className="sr-only">
-              Search students
-            </label>
-            <Input
-              id="admin-student-search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search name, reg no, email"
-              className="pl-9"
-              autoComplete="off"
-            />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative sm:w-64">
+              <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+              <label htmlFor="admin-student-search" className="sr-only">
+                Search students
+              </label>
+              <Input
+                id="admin-student-search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search name, reg no, email"
+                className="pl-9"
+                autoComplete="off"
+              />
+            </div>
+            <Button icon={UserPlus} size="sm" onClick={openAddStudent}>
+              Add student
+            </Button>
           </div>
         </div>
 
@@ -342,7 +398,12 @@ function StudentsTab({
           <EmptyState
             icon={Users}
             title="No students in this section yet"
-            description="Use the Import tab to add students from a CSV or Excel sheet. Each one gets their own temporary password."
+            description="Add one student at a time with their details, or import a whole class from a CSV or Excel sheet. Each one gets their own temporary password."
+            action={
+              <Button icon={UserPlus} size="sm" onClick={openAddStudent}>
+                Add student
+              </Button>
+            }
           />
         ) : visible.length === 0 ? (
           <EmptyState icon={Search} title="No students match" description={`Nobody in ${section.name} matches “${search.trim()}”.`} />
@@ -477,6 +538,72 @@ function StudentsTab({
             />
           </Field>
         </div>
+      </Modal>
+
+      <Modal
+        open={addOpen}
+        onClose={() => {
+          if (!addMutation.isPending) setAddOpen(false);
+        }}
+        title={`Add student to ${section.name}`}
+        description="Create one student account with their details. They will be asked to choose a new password on first sign-in."
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setAddOpen(false)} disabled={addMutation.isPending}>
+              Cancel
+            </Button>
+            <Button type="submit" form="admin-add-student-form" icon={UserPlus} loading={addMutation.isPending}>
+              Add student
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="admin-add-student-form"
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!addMutation.isPending) addMutation.mutate();
+          }}
+        >
+          <Field
+            label="Register number"
+            htmlFor="admin-add-student-reg"
+            hint="For example 23CS110 or 325506402001. Must be unique."
+          >
+            <Input
+              id="admin-add-student-reg"
+              value={addRegNo}
+              onChange={(event) => setAddRegNo(event.target.value.toUpperCase())}
+              placeholder="23CS110"
+              autoComplete="off"
+              maxLength={32}
+              required
+            />
+          </Field>
+          <Field label="Full name" htmlFor="admin-add-student-name">
+            <Input
+              id="admin-add-student-name"
+              value={addFullName}
+              onChange={(event) => setAddFullName(event.target.value)}
+              placeholder="Student's full name"
+              autoComplete="off"
+              required
+            />
+          </Field>
+          <Field label="Contact email" htmlFor="admin-add-student-email" hint="Optional. Used for important fallback alerts.">
+            <Input
+              id="admin-add-student-email"
+              type="email"
+              value={addEmail}
+              onChange={(event) => setAddEmail(event.target.value)}
+              placeholder="name@example.com"
+              autoComplete="off"
+            />
+          </Field>
+          {addError ? <Notice tone="danger">{addError}</Notice> : null}
+        </form>
       </Modal>
     </div>
   );

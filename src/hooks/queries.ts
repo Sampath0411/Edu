@@ -187,16 +187,19 @@ export function useSection(sectionId: string | null | undefined) {
   });
 }
 
-export function useSectionRoster(sectionId: string | null | undefined, enabled = true) {
+export function useSectionRoster(sectionId: string | null | undefined, enabled = true, includeReps = false) {
   return useQuery({
-    queryKey: queryKeys.profiles(sectionId),
+    queryKey: [...queryKeys.profiles(sectionId), includeReps ? 'with-reps' : 'students'],
     enabled: enabled && Boolean(sectionId),
     queryFn: async () => {
+      // CR/LR accounts are students too, so marking rosters include them. Admin
+      // lists keep students only (representatives have their own management UI).
+      const roles = includeReps ? ['student', 'cr', 'lr'] : ['student'];
       const { data, error } = await supabase
         .from('profiles')
         .select('*')
         .eq('section_id', sectionId as string)
-        .eq('role', 'student')
+        .in('role', roles)
         .order('reg_no');
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as Profile[];

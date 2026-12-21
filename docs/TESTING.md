@@ -34,9 +34,9 @@ npm run build
 npm run test:db
 ```
 
-`scripts/test-db.mjs` boots an in-process Postgres (PGlite), applies all 16 SQL migrations from `supabase/migrations/` plus `supabase/seed.sql`, and runs 137 assertions covering schema/constraints, RLS isolation per role, attendance formula boundaries, risk-crossing notifications, disputes, CR/LR timetable/notice/student-management RPCs (including the `325506402001`–`325506402600` register range), reports, admin RPCs, dispatch helpers, single-device session claim/replace/release/RLS rejection, service-role session helpers and `keep_alive()`.
+`scripts/test-db.mjs` boots an in-process Postgres (PGlite), applies all 17 SQL migrations from `supabase/migrations/`, and runs 144 assertions covering schema/constraints, RLS isolation per role, attendance formula boundaries, risk-crossing notifications, CR/LR self-attendance (enrollment, personal records, risk state and reports), disputes, CR/LR timetable/notice/student-management RPCs (including the `325506402001`-`325506402600` register range), reports, admin RPCs, dispatch helpers, single-device session claim/replace/release/RLS rejection, service-role session helpers and `keep_alive()`.
 
-Expected tail: `All 137 database checks passed.`
+Expected tail: `All 144 database checks passed.`
 
 > **Supabase access token:** accessing or linking a hosted Supabase project from this repo's tooling requires the Supabase access token environment variable (`SUPABASE_ACCESS_TOKEN`) to be set. Keep it out of committed files. The PGlite suite itself is self-contained and does not need network access when run locally; set `SUPABASE_ACCESS_TOKEN` in your environment (for example a local `.env` or shell profile) whenever your workflow links a hosted project or runs hosted database checks.
 
@@ -104,8 +104,8 @@ cd android
 
 | Layer | What is covered |
 | --- | --- |
-| Web unit (Vitest, 42) | Attendance formulas/thresholds/boundaries, summary helpers, 3-minute session timer formatting, session-id extraction from tokens, sync policy constants |
-| Database (PGlite, 137) | All 16 migrations and seed; role-by-role RLS, formula parity, risk crossing notifications, disputes, CR/LR timetable + notices + student moves and register range, reports, admin RPCs, notification dispatch helpers, single-device session enforcement, `keep_alive()` |
+| Web unit (Vitest, 47) | Attendance formulas/thresholds/boundaries, summary helpers, 3-minute session timer formatting, session-id extraction from tokens, sync policy constants |
+| Database (PGlite, 144) | All 17 migrations; role-by-role RLS, formula parity, risk crossing notifications, CR/LR self-attendance, disputes, CR/LR timetable + notices + student moves and register range, reports, admin RPCs, notification dispatch helpers, single-device session enforcement, `keep_alive()` |
 | Web E2E (Playwright, 4) | Read-only live smoke across login, student, CR and admin routes; healthy headings/no error screens; optional 15 s sync check; screenshots |
 | Android unit (JUnit, 19) | Subject ordering logic, update manifest parsing/version/SHA-256 helpers |
 | Android build | `assembleDebug` compiles the full Compose app against SDK 36; `assembleRelease` verifies signing configuration |

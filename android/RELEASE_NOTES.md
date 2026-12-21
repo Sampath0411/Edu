@@ -1,3 +1,8 @@
+## What's new in 1.2.3
+
+- **CR/LR attendance tracking** - class representatives are now part of their section's marking roster, attendance reports and risk tracking, so they can mark their own status just like any other student. Their names show a CR or LR badge on the marking screen, and they receive the same risk alerts as students.
+- **Add a student one at a time (admin)** - the admin Students tab now has an **Add student** button on web and Android for creating a single student with their register number, full name and optional contact email. A temporary password is issued for them right away, and CSV/XLSX import remains available for bulk additions.
+
 ## What's new in 1.2.2
 
 - **Cleaner bottom navigation** - the floating pill bar now shows the name of the tab you're on next to its icon, while the other tabs stay icon-only. The active tab also widens smoothly as you switch.

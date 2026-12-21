@@ -337,6 +337,13 @@ internal fun MarkEditor(
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f, fill = false),
                                                 )
+                                                if (student.isRep) {
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Badge(
+                                                        if (student.role == "lr") "LR" else "CR",
+                                                        tone = "accent",
+                                                    )
+                                                }
                                                 if (changed) {
                                                     Spacer(Modifier.width(8.dp))
                                                     Text(
