@@ -32,6 +32,7 @@ import com.studentattendance.app.ui.components.ButtonSize
 import com.studentattendance.app.ui.components.ButtonVariant
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.util.formatDate
 import com.studentattendance.app.util.formatTimestamp
 
@@ -63,7 +64,8 @@ internal fun DisputeCard(
                         student?.fullName ?: "Student",
                         fontFamily = BodyFont,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
                         color = c.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -73,9 +75,10 @@ internal fun DisputeCard(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             student?.regNo ?: "",
-                            fontFamily = BodyFont,
+                            fontFamily = MonoFont,
                             fontWeight = FontWeight.Medium,
                             fontSize = 12.sp,
+                            lineHeight = 16.sp,
                             color = c.muted,
                         )
                     }
@@ -84,7 +87,8 @@ internal fun DisputeCard(
                 Text(
                     subject + if (session != null) " · ${formatDate(session.date, "medium")}, period ${session.periodNo}" else "",
                     fontFamily = BodyFont,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
                     color = c.muted,
                 )
             }
@@ -100,7 +104,7 @@ internal fun DisputeCard(
             "“${dispute.message}”",
             fontFamily = BodyFont,
             fontSize = 14.sp,
-            lineHeight = 21.sp,
+            lineHeight = 20.sp,
             color = c.ink2,
             modifier = Modifier
                 .fillMaxWidth()
@@ -116,8 +120,10 @@ internal fun DisputeCard(
             Text(
                 "Sent ${formatTimestamp(dispute.createdAt, timezone)}" +
                     if (dispute.resolvedAt != null) " · reviewed ${formatTimestamp(dispute.resolvedAt, timezone)}" else "",
-                fontFamily = BodyFont,
+                fontFamily = MonoFont,
+                fontWeight = FontWeight.Medium,
                 fontSize = 11.sp,
+                lineHeight = 15.sp,
                 color = c.muted,
                 modifier = Modifier.weight(1f),
             )

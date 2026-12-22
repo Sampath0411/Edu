@@ -149,14 +149,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun applySignedIn(profile: Profile, settings: AppSettings) {
-        val deadline = if (profile.isStudent) {
-            val existing = store.readDeadline(profile.id)
-            if (existing != null) existing else {
-                val fresh = System.currentTimeMillis() + STUDENT_SESSION_MS
-                store.writeDeadline(profile.id, fresh)
-                fresh
-            }
-        } else null
+        val deadline = resolveDeadline(profile, settings)
         _state.update {
             it.copy(
                 profile = profile,
@@ -169,6 +162,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         startSessionJobs()
+    }
+
+    /** Only students with the admin toggle on get a 3-minute deadline. */
+    private fun resolveDeadline(profile: Profile, settings: AppSettings): Long? {
+        if (!profile.isStudent) return null
+        if (!settings.studentSessionTimeoutEnabled) {
+            store.clearDeadline(profile.id)
+            return null
+        }
+        val existing = store.readDeadline(profile.id)
+        if (existing != null) return existing
+        val fresh = System.currentTimeMillis() + STUDENT_SESSION_MS
+        store.writeDeadline(profile.id, fresh)
+        return fresh
     }
 
     private suspend fun afterSignInSideEffects(profile: Profile) {
@@ -205,7 +212,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val s = _state.value
                 val profile = s.profile
                 val deadline = s.sessionDeadline
-                if (profile == null || !profile.isStudent || deadline == null) break
+                if (profile == null) break
+                if (!profile.isStudent || deadline == null) {
+                    // Timer can be switched back on by the admin at any time.
+                    delay(1000L)
+                    continue
+                }
                 val remaining = deadline - System.currentTimeMillis()
                 if (remaining <= 0) {
                     // Do not call signOutInternal() from this job: it cancels
@@ -227,6 +239,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (_state.value.profile == null) break
                 bumpDataVersion()
                 refreshUnreadCount()
+                refreshSettings()
             }
         }
     }
@@ -235,6 +248,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.profile == null) return
         viewModelScope.launch {
             verifyActiveSession()
+            refreshSettings()
             val s = _state.value
             val deadline = s.sessionDeadline
             if (s.profile?.isStudent == true && deadline != null && System.currentTimeMillis() >= deadline) {
@@ -601,7 +615,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun refreshSettings() {
         try {
             val settings = withContext(Dispatchers.IO) { container.service.fetchSettings() }
-            _state.update { it.copy(settings = settings) }
+            val profile = _state.value.profile
+            val deadline = if (profile != null) resolveDeadline(profile, settings) else null
+            _state.update { it.copy(settings = settings, sessionDeadline = deadline) }
         } catch (_: Throwable) {
         }
     }

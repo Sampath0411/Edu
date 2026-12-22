@@ -3,8 +3,9 @@
 //
 // POST { action: 'add', reg_no, full_name, contact_email? }
 // POST { action: 'remove', profile_id }
+// POST { action: 'remove_bulk', profile_ids: [uuid, ...] }
 //
-// New students must use a register number in 325506402001–325506402600.
+// New students must use a register number in 325506402001-325506402600.
 
 import { HttpError, fail, json, methodNotAllowed, preflight, readJson } from '../_shared/http.ts';
 import { requireCaller, serviceClient, syntheticEmail, type CallerProfile } from '../_shared/auth.ts';
@@ -18,6 +19,16 @@ import {
 
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 const REG_RANGE_MESSAGE = 'Registration number must be between 325506402001 and 325506402600.';
+const MAX_BULK = 200;
+
+function parseProfileIds(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new HttpError(400, 'Choose at least one student to remove.');
+  const ids = [...new Set(value.map((item) => String(item ?? '').trim()).filter(Boolean))];
+  if (ids.length === 0) throw new HttpError(400, 'Choose at least one student to remove.');
+  if (ids.length > MAX_BULK) throw new HttpError(400, `You can remove at most ${MAX_BULK} students at once.`);
+  if (ids.some((id) => !UUID_RE.test(id))) throw new HttpError(400, 'One of the selected students is invalid.');
+  return ids;
+}
 
 export function isAllowedStudentRegNo(regNo: string): boolean {
   if (!/^325506402\d{3}$/.test(regNo)) return false;
@@ -139,6 +150,41 @@ Deno.serve(async (req) => {
         full_name: profile.full_name,
         removed: true,
       });
+    }
+
+    if (action === 'remove_bulk') {
+      const profileIds = parseProfileIds(body.profile_ids);
+      const { data: profiles, error: profilesError } = await db
+        .from('profiles')
+        .select('id, reg_no, full_name, role, section_id')
+        .in('id', profileIds);
+      if (profilesError) throw new HttpError(500, 'Could not load the selected students.');
+      const found = new Map((profiles ?? []).map((p) => [p.id, p]));
+      if (found.size !== profileIds.length) throw new HttpError(404, 'Some selected students could not be found.');
+      for (const profile of found.values()) {
+        if (profile.role !== 'student') throw new HttpError(400, 'Only students can be removed.');
+        if (profile.section_id !== sectionId) {
+          throw new HttpError(403, 'You can only remove students from your own section.');
+        }
+      }
+
+      const removed: { profile_id: string; reg_no: string; full_name: string }[] = [];
+      const failed: { profile_id: string; reg_no: string; full_name: string; error: string }[] = [];
+      for (const profileId of profileIds) {
+        const profile = found.get(profileId)!;
+        const { error: deleteError } = await db.auth.admin.deleteUser(profileId);
+        if (deleteError) {
+          failed.push({
+            profile_id: profileId,
+            reg_no: profile.reg_no,
+            full_name: profile.full_name,
+            error: 'Could not remove this student.',
+          });
+        } else {
+          removed.push({ profile_id: profileId, reg_no: profile.reg_no, full_name: profile.full_name });
+        }
+      }
+      return json(req, { removed, failed });
     }
 
     throw new HttpError(400, 'Unknown action.');

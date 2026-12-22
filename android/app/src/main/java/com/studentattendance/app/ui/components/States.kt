@@ -39,22 +39,22 @@ fun EmptyState(
 ) {
     val c = AppTheme.colors
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 36.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
             Box(
-                modifier = Modifier.size(48.dp).background(c.accentSoft, RoundedCornerShape(16.dp)),
+                modifier = Modifier.size(48.dp).background(c.accentSoft, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, tint = c.accent, modifier = Modifier.size(24.dp))
             }
             Spacer(Modifier.height(12.dp))
         }
-        Text(title, fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = c.ink)
+        Text(title, fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp, color = c.ink)
         if (description != null) {
-            Text(description, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 21.sp, color = c.muted, modifier = Modifier.padding(top = 4.dp))
+            Text(description, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.muted, modifier = Modifier.padding(top = 4.dp))
         }
         if (action != null) {
             Spacer(Modifier.height(14.dp))
@@ -66,10 +66,10 @@ fun EmptyState(
 @Composable
 fun ErrorState(message: String, onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     val c = AppTheme.colors
-    AppCard(modifier = modifier.fillMaxWidth(), contentPadding = 20.dp) {
+    AppCard(modifier = modifier.fillMaxWidth(), contentPadding = 16.dp) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            Text("Something went wrong", fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = c.danger)
-            Text(message, fontFamily = BodyFont, fontSize = 14.sp, color = c.ink2, modifier = Modifier.padding(top = 4.dp))
+            Text("Something went wrong", fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp, color = c.danger)
+            Text(message, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.ink2, modifier = Modifier.padding(top = 4.dp))
             if (onRetry != null) {
                 Spacer(Modifier.height(12.dp))
                 AppButton("Try again", onRetry, variant = ButtonVariant.SECONDARY, size = ButtonSize.SM)
@@ -81,9 +81,9 @@ fun ErrorState(message: String, onRetry: (() -> Unit)? = null, modifier: Modifie
 @Composable
 fun LoadingCards(count: Int = 2) {
     val c = AppTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         repeat(count) {
-            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
+            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                 Box(Modifier.fillMaxWidth(0.35f).height(18.dp).background(c.surface2, RoundedCornerShape(8.dp)))
                 Spacer(Modifier.height(14.dp))
                 Box(Modifier.fillMaxWidth().height(14.dp).background(c.surface2, RoundedCornerShape(8.dp)))

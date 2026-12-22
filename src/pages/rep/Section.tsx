@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -14,6 +14,7 @@ import {
   MonitorSmartphone,
   Search,
   ShieldCheck,
+  UserMinus,
   UserPlus,
   Users,
   X,
@@ -43,6 +44,7 @@ import {
   useRepDisputes,
   useSection,
   useSectionOverview,
+  useSectionReps,
   useSections,
   useSuspiciousActivity,
   type RepDisputeRow,
@@ -52,6 +54,7 @@ import {
   repAddStudent,
   repMoveStudent,
   repRemoveStudent,
+  repRemoveStudentsBulk,
   resolveDispute,
 } from '../../lib/api';
 import { BATCH_REG_NO_HINT, validateRepStudentRegNo } from '../../lib/studentCodes';
@@ -80,6 +83,7 @@ export default function RepSectionPage() {
   const sectionQuery = useSection(sectionId);
   const sectionsQuery = useSections();
   const overviewQuery = useSectionOverview(sectionId, Boolean(sectionId));
+  const repsQuery = useSectionReps(sectionId, Boolean(sectionId));
   const disputesQuery = useRepDisputes(Boolean(sectionId));
   const suspiciousQuery = useSuspiciousActivity(Boolean(sectionId));
 
@@ -97,6 +101,9 @@ export default function RepSectionPage() {
   const [manageStudent, setManageStudent] = useState<OverviewStudent | null>(null);
   const [moveTarget, setMoveTarget] = useState('');
   const [removeStudent, setRemoveStudent] = useState<OverviewStudent | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const selectAllRef = useRef<HTMLInputElement>(null);
 
   async function refreshRoster() {
     await Promise.all([
@@ -152,6 +159,30 @@ export default function RepSectionPage() {
     },
     onError: (error) => {
       toast(errorMessage(error, 'Could not remove the student.'), 'error');
+    },
+  });
+
+  const bulkRemoveMutation = useMutation({
+    mutationFn: (profileIds: string[]) => repRemoveStudentsBulk(profileIds),
+    onSuccess: async (result) => {
+      setBulkConfirmOpen(false);
+      setSelectedIds(new Set(result.failed.map((item) => item.profile_id)));
+      if (result.failed.length > 0) {
+        toast(
+          `Removed ${result.removed.length} ${result.removed.length === 1 ? 'student' : 'students'}. ${result.failed.length} could not be removed.`,
+          result.removed.length > 0 ? 'info' : 'error',
+        );
+      } else {
+        toast(
+          `Removed ${result.removed.length} ${result.removed.length === 1 ? 'student' : 'students'} from your section.`,
+          'success',
+        );
+      }
+      await refreshRoster();
+    },
+    onError: (error) => {
+      setBulkConfirmOpen(false);
+      toast(errorMessage(error, 'Could not remove the selected students.'), 'error');
     },
   });
 
@@ -239,6 +270,62 @@ export default function RepSectionPage() {
       return student.full_name.toLowerCase().includes(q) || student.reg_no.toLowerCase().includes(q);
     });
   }, [students, filter, search]);
+
+  // CR/LR accounts appear in the overview too, but only student accounts can
+  // be deleted. Representatives are never bulk-selectable.
+  const repSeatsById = useMemo(
+    () => new Map((repsQuery.data ?? []).map((rep) => [rep.profile_id, rep.rep_type])),
+    [repsQuery.data],
+  );
+  const selectableVisible = useMemo(
+    () => visibleStudents.filter((student) => !repSeatsById.has(student.student_id)),
+    [visibleStudents, repSeatsById],
+  );
+  const selectableIds = useMemo(
+    () => new Set(students.filter((student) => !repSeatsById.has(student.student_id)).map((student) => student.student_id)),
+    [students, repSeatsById],
+  );
+  const allVisibleSelected =
+    selectableVisible.length > 0 && selectableVisible.every((student) => selectedIds.has(student.student_id));
+  const someVisibleSelected = selectableVisible.some((student) => selectedIds.has(student.student_id));
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someVisibleSelected && !allVisibleSelected;
+    }
+  }, [someVisibleSelected, allVisibleSelected]);
+
+  // Drop selections that no longer exist after a refresh.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSelectedIds((prev) => {
+        const next = new Set([...prev].filter((id) => selectableIds.has(id)));
+        return next.size === prev.size ? prev : next;
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [selectableIds]);
+
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAllVisible() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const student of selectableVisible) next.delete(student.student_id);
+      } else {
+        for (const student of selectableVisible) next.add(student.student_id);
+      }
+      return next;
+    });
+  }
 
   const pendingDisputes = useMemo(
     () => (disputesQuery.data ?? []).filter((d) => d.status === 'pending'),
@@ -331,21 +418,20 @@ export default function RepSectionPage() {
   const otherSections = (sectionsQuery.data ?? []).filter((section) => section.id !== sectionId);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHeading
-        eyebrow="Representative"
-        title={sectionQuery.data ? sectionQuery.data.name : 'My section'}
-        subtitle={
+        eyebrow={
           sectionQuery.data
-            ? `Year ${sectionQuery.data.year} · ${sectionQuery.data.department}. Students, timetable and notices for your section.`
-            : 'Students, timetable and notices for your section.'
+            ? `Year ${sectionQuery.data.year} · ${sectionQuery.data.department}${students.length ? ` · ${students.length} students` : ''}`
+            : 'Representative'
         }
+        title={sectionQuery.data ? sectionQuery.data.name : 'My section'}
       />
 
       <div
         role="tablist"
         aria-label="My section tools"
-        className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0"
+        className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-surface-2 p-1"
       >
         {SECTION_TABS.map((item) => {
           const active = tab === item.value;
@@ -360,10 +446,10 @@ export default function RepSectionPage() {
               aria-controls={`section-panel-${item.value}`}
               onClick={() => selectTab(item.value)}
               className={cx(
-                'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-semibold transition-colors',
+                'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-sm leading-5 font-semibold transition-colors duration-100',
                 active
-                  ? 'border-accent bg-accent text-accent-ink shadow-soft'
-                  : 'border-line bg-surface text-ink-2 hover:border-line-strong',
+                  ? 'bg-surface text-ink'
+                  : 'text-muted hover:text-ink',
               )}
             >
               <Icon aria-hidden className="size-4" />
@@ -378,7 +464,7 @@ export default function RepSectionPage() {
           role="tabpanel"
           id="section-panel-overview"
           aria-labelledby="section-tab-overview"
-          className="space-y-8"
+          className="space-y-6"
         >
       {/* Stats */}
       {overviewQuery.isLoading ? (
@@ -390,17 +476,17 @@ export default function RepSectionPage() {
       ) : overviewQuery.isError ? (
         <ErrorState message="Your section overview could not be loaded." onRetry={() => void overviewQuery.refetch()} />
       ) : (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           {[
             { label: 'Students', value: students.length, hint: 'Enrolled now', tone: 'text-ink' },
-            { label: 'Safe', value: counts.safe, hint: `${thresholds.warning}% and above`, tone: 'text-safe' },
+            { label: 'Safe', value: counts.safe, hint: `${thresholds.warning}% & up`, tone: 'text-safe' },
             { label: 'Warning', value: counts.warning, hint: `${thresholds.danger}% to below ${thresholds.warning}%`, tone: 'text-warning' },
-            { label: 'At risk', value: counts.danger, hint: `Below ${thresholds.danger}%`, tone: 'text-danger' },
+            { label: 'Danger', value: counts.danger, hint: `Below ${thresholds.danger}%`, tone: 'text-danger' },
           ].map((stat) => (
-            <Card key={stat.label} className="p-4 sm:p-5">
-              <p className="text-xs font-bold tracking-[0.12em] text-muted uppercase">{stat.label}</p>
-              <p className={cx('tnum mt-1 font-display text-4xl leading-none font-bold', stat.tone)}>{stat.value}</p>
-              <p className="mt-2 text-xs text-muted">{stat.hint}</p>
+            <Card key={stat.label} className="flex flex-col gap-0.5 p-3.5">
+              <p className={cx('tnum font-display text-2xl leading-[30px] font-bold', stat.tone)}>{stat.value}</p>
+              <p className="text-xs leading-4 font-semibold text-ink">{stat.label}</p>
+              <p className="tnum text-xs leading-4 font-medium text-muted">{stat.hint}</p>
             </Card>
           ))}
         </div>
@@ -493,11 +579,55 @@ export default function RepSectionPage() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search students"
-                  className="pl-9"
+                  className="min-h-11 rounded-full pl-9"
                   autoComplete="off"
                 />
               </div>
             </div>
+            {students.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-bg-tint/60 px-4 py-2.5 sm:px-5">
+                <label
+                  className={cx(
+                    'inline-flex items-center gap-2 text-sm font-medium text-ink-2',
+                    selectableVisible.length === 0 ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
+                  )}
+                >
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleAllVisible}
+                    disabled={selectableVisible.length === 0}
+                    aria-label="Select all visible students"
+                    className="size-4 accent-accent"
+                  />
+                  Select all{selectableVisible.length !== students.length - repSeatsById.size ? ' shown' : ''}
+                  {selectableVisible.length > 0 ? ` (${selectableVisible.length})` : ''}
+                </label>
+                {selectedIds.size > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-muted">{selectedIds.size} selected</span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSelectedIds(new Set())}
+                      disabled={bulkRemoveMutation.isPending}
+                    >
+                      Clear
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      icon={UserMinus}
+                      onClick={() => setBulkConfirmOpen(true)}
+                      disabled={bulkRemoveMutation.isPending}
+                    >
+                      Remove selected
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             {visibleStudents.length === 0 ? (
               <EmptyState
                 icon={Users}
@@ -510,10 +640,26 @@ export default function RepSectionPage() {
               />
             ) : (
               <ul className="divide-y divide-line">
-                {visibleStudents.map((student) => (
+                {visibleStudents.map((student) => {
+                  const seat = repSeatsById.get(student.student_id);
+                  return (
                   <li key={student.student_id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5">
+                    {seat ? (
+                      <span aria-hidden className="size-4 shrink-0" />
+                    ) : (
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(student.student_id)}
+                        onChange={() => toggleSelected(student.student_id)}
+                        aria-label={`Select ${student.full_name}`}
+                        className="size-4 shrink-0 accent-accent"
+                      />
+                    )}
                     <div className="min-w-0 flex-1 basis-48">
-                      <p className="truncate font-semibold text-ink">{student.full_name}</p>
+                      <p className="flex flex-wrap items-center gap-2 break-words text-base leading-[22px] font-semibold text-ink">
+                        <span className="min-w-0 break-words">{student.full_name}</span>
+                        {seat ? <Badge tone="accent">{seat}</Badge> : null}
+                      </p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted">
                         <span className="font-mono">{student.reg_no}</span>
                         {student.contact_email ? (
@@ -543,12 +689,13 @@ export default function RepSectionPage() {
                         setMoveTarget('');
                         setManageStudent(overviewQuery.data?.students.find((s) => s.student_id === student.student_id) ?? null);
                       }}
-                      className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-line text-muted transition-colors hover:border-accent hover:text-accent"
+                      className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-line text-muted transition-colors hover:border-accent hover:text-accent"
                     >
                       <MoreVertical aria-hidden className="size-4" />
                     </button>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
           </Card>
@@ -801,14 +948,16 @@ export default function RepSectionPage() {
             <div className="rounded-2xl border border-danger/30 bg-danger-soft/50 p-4">
               <p className="font-semibold text-ink">Remove from section</p>
               <p className="mt-0.5 text-sm text-muted">
-                Deletes this student&apos;s account and attendance history. Use this only when the student has left the class
-                or was added by mistake.
+                {repSeatsById.has(manageStudent.student_id)
+                  ? 'Representative accounts cannot be removed here. Ask the admin to replace or remove this seat.'
+                  : "Deletes this student's account and attendance history. Use this only when the student has left the class or was added by mistake."}
               </p>
               <Button
                 type="button"
                 variant="danger"
                 size="sm"
                 className="mt-3"
+                disabled={repSeatsById.has(manageStudent.student_id)}
                 onClick={() => setRemoveStudent(manageStudent)}
               >
                 Remove student
@@ -838,6 +987,42 @@ export default function RepSectionPage() {
             appear in your section.
           </p>
         ) : null}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={bulkConfirmOpen}
+        onClose={() => {
+          if (!bulkRemoveMutation.isPending) setBulkConfirmOpen(false);
+        }}
+        onConfirm={() => {
+          if (selectedIds.size > 0) bulkRemoveMutation.mutate([...selectedIds]);
+        }}
+        title={`Remove ${selectedIds.size} ${selectedIds.size === 1 ? 'student' : 'students'}?`}
+        description="This permanently deletes each selected student's account, login and attendance history. This cannot be undone."
+        confirmLabel={`Remove ${selectedIds.size} ${selectedIds.size === 1 ? 'student' : 'students'}`}
+        tone="danger"
+        loading={bulkRemoveMutation.isPending}
+      >
+        <div className="space-y-2">
+          <p className="text-sm text-muted">
+            The following {selectedIds.size === 1 ? 'account' : 'accounts'} will no longer be able to sign in or appear in
+            your section:
+          </p>
+          <ul className="max-h-40 space-y-1 overflow-y-auto rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm">
+            {students
+              .filter((student) => selectedIds.has(student.student_id))
+              .slice(0, 12)
+              .map((student) => (
+                <li key={student.student_id} className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="font-semibold text-ink">{student.full_name}</span>
+                  <span className="font-mono text-xs text-muted">{student.reg_no}</span>
+                </li>
+              ))}
+            {selectedIds.size > 12 ? (
+              <li className="text-xs text-muted">and {selectedIds.size - 12} more</li>
+            ) : null}
+          </ul>
+        </div>
       </ConfirmDialog>
 
     </div>

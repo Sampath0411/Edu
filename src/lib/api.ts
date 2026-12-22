@@ -4,8 +4,11 @@
 
 import { supabase } from './supabase';
 import type {
+  AdminNotice,
+  AdminNoticeResult,
   AppSettings,
   AttendanceStatus,
+  BulkRemoveResult,
   ImportResult,
   MyAttendance,
   RepAddStudentResult,
@@ -187,13 +190,37 @@ export const adminUpdateSettings = (
   warningThreshold: number,
   excusedCountsPresent: boolean,
   timezone: string,
+  studentSessionTimeoutEnabled?: boolean,
 ) =>
   rpc<AppSettings>('admin_update_settings', {
     p_attendance_threshold: attendanceThreshold,
     p_warning_threshold: warningThreshold,
     p_excused_counts_present: excusedCountsPresent,
     p_timezone: timezone,
+    ...(studentSessionTimeoutEnabled === undefined
+      ? {}
+      : { p_student_session_timeout_enabled: studentSessionTimeoutEnabled }),
   });
+
+export function adminSendNotice(title: string, body: string, sectionId?: string | null): Promise<AdminNoticeResult> {
+  return rpc<AdminNoticeResult>('admin_send_notice', {
+    p_title: title,
+    p_body: body,
+    p_section_id: sectionId ?? null,
+  });
+}
+
+export function fetchAdminNotices(): Promise<AdminNotice[]> {
+  return (async () => {
+    const { data, error } = await supabase
+      .from('admin_notices')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (error) throw new ApiError(error.message, error.code);
+    return (data ?? []) as AdminNotice[];
+  })();
+}
 
 // --- Edge Functions ---------------------------------------------------------
 
@@ -205,6 +232,13 @@ export interface ImportRow {
 
 export const importStudents = (sectionId: string, rows: ImportRow[]) =>
   edge<ImportResult>('admin-import-students', { section_id: sectionId, rows });
+
+export const adminRemoveStudentsBulk = (profileIds: string[]) =>
+  edge<BulkRemoveResult>('admin-manage-students', { action: 'remove_bulk', profile_ids: profileIds });
+
+export function repRemoveStudentsBulk(profileIds: string[]): Promise<BulkRemoveResult> {
+  return edge<BulkRemoveResult>('rep-manage-students', { action: 'remove_bulk', profile_ids: profileIds });
+}
 
 export const resetPassword = (profileId: string) =>
   edge<TempCredentials & { profile_id: string }>('admin-reset-password', { profile_id: profileId });
@@ -318,6 +352,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   timezone: 'Asia/Kolkata',
   daily_reminder_time: '07:00',
   suspicious_window_days: 30,
+  student_session_timeout_enabled: true,
 };
 
 export async function fetchSettings(): Promise<AppSettings> {
@@ -344,6 +379,10 @@ export async function fetchSettings(): Promise<AppSettings> {
     timezone: str('timezone', DEFAULT_SETTINGS.timezone),
     daily_reminder_time: str('daily_reminder_time', DEFAULT_SETTINGS.daily_reminder_time),
     suspicious_window_days: num('suspicious_window_days', DEFAULT_SETTINGS.suspicious_window_days),
+    student_session_timeout_enabled: bool(
+      'student_session_timeout_enabled',
+      DEFAULT_SETTINGS.student_session_timeout_enabled,
+    ),
   };
 }
 

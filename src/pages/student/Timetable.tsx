@@ -26,7 +26,7 @@ function SlotRow({ view }: { view: SlotView }) {
   return (
     <li className="flex items-center gap-3.5 px-4 py-3.5 sm:px-5">
       <div className="flex w-14 shrink-0 flex-col items-center rounded-xl bg-surface-2 py-1.5">
-        <span className="text-[0.6875rem] font-bold tracking-wide text-muted uppercase">Period</span>
+        <span className="text-xs leading-4 font-semibold text-muted">Period</span>
         <span className="tnum font-display text-lg leading-none font-bold text-ink">{slot.period_no}</span>
       </div>
       <div className="min-w-0 flex-1">
@@ -164,9 +164,9 @@ export default function StudentTimetablePage() {
                     aria-controls="day-panel"
                     onClick={() => setSelectedDay(day)}
                     className={cx(
-                      'flex min-h-16 min-w-[4.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl border px-2 py-2 transition-colors',
+                      'flex min-h-16 min-w-[4.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-2 transition-colors duration-100',
                       active
-                        ? 'border-accent bg-accent text-accent-ink shadow-soft'
+                        ? 'border-accent bg-accent text-accent-ink'
                         : 'border-line bg-surface text-ink-2 hover:border-line-strong',
                     )}
                   >

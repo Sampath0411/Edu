@@ -26,6 +26,8 @@ import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,6 +80,7 @@ import com.studentattendance.app.ui.components.StatBlock
 import com.studentattendance.app.ui.components.useAsync
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.util.RiskState
 import com.studentattendance.app.util.Thresholds
 import com.studentattendance.app.util.attendancePercentRounded
@@ -133,6 +136,16 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
             emptyList()
         }
     }
+    val repsHandle = useAsync("section-reps", sectionId, state.dataVersion) {
+        try {
+            vm.api.fetchSectionReps(sectionId)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+    val repSeats = remember(repsHandle.dataOrNull) {
+        (repsHandle.dataOrNull ?: emptyList()).associate { it.rep.profileId to it.rep.repType }
+    }
     val context = LocalContext.current
 
     var filter by remember { mutableStateOf("all") }
@@ -156,6 +169,14 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
     var moveBusy by remember { mutableStateOf(false) }
     var removeStudent by remember { mutableStateOf<OverviewStudent?>(null) }
     var removeBusy by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var bulkConfirm by remember { mutableStateOf(false) }
+    var bulkRemoving by remember { mutableStateOf(false) }
+    val checkboxColors = CheckboxDefaults.colors(
+        checkedColor = c.accent,
+        uncheckedColor = c.lineStrong,
+        checkmarkColor = c.accentInk,
+    )
 
     fun openAddStudent() {
         addRegNo = ""
@@ -261,6 +282,59 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
             if (filter == "safe" && row.state != RiskState.SAFE) return@filter false
             if (q.isEmpty()) return@filter true
             row.student.fullName.lowercase(Locale.US).contains(q) || row.student.regNo.lowercase(Locale.US).contains(q)
+        }
+    }
+    // CR/LR accounts appear in the overview too, but only student accounts can
+    // be deleted. Representatives are never selectable.
+    val activeSelection = remember(selectedIds, students, repSeats) {
+        val valid = students.map { it.student.studentId }.filter { it !in repSeats }.toSet()
+        selectedIds.filter { it in valid }.toSet()
+    }
+    val selectableVisible = remember(visibleStudents, repSeats) {
+        visibleStudents.filter { it.student.studentId !in repSeats }
+    }
+    val allVisibleSelected =
+        selectableVisible.isNotEmpty() && selectableVisible.all { it.student.studentId in activeSelection }
+    val selectedRows = remember(activeSelection, students) {
+        students.filter { it.student.studentId in activeSelection }
+    }
+
+    fun toggleSelected(id: String) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
+
+    fun toggleAllVisible() {
+        if (allVisibleSelected) {
+            selectedIds = selectedIds - selectableVisible.map { it.student.studentId }.toSet()
+        } else {
+            selectedIds = selectedIds + selectableVisible.map { it.student.studentId }.toSet()
+        }
+    }
+
+    fun removeSelectedNow() {
+        if (bulkRemoving) return
+        val ids = activeSelection.toList()
+        if (ids.isEmpty()) return
+        bulkRemoving = true
+        scope.launch {
+            try {
+                val result = vm.api.repRemoveStudentsBulk(ids)
+                bulkConfirm = false
+                selectedIds = result.failed.map { it.profileId }.toSet()
+                vm.toast(
+                    if (result.failed.isNotEmpty()) {
+                        "Removed ${result.removed.size} ${if (result.removed.size == 1) "student" else "students"}. ${result.failed.size} could not be removed."
+                    } else {
+                        "Removed ${result.removed.size} ${if (result.removed.size == 1) "student" else "students"} from your section."
+                    },
+                )
+                vm.bumpDataVersion()
+            } catch (e: Throwable) {
+                bulkConfirm = false
+                vm.toast(errorMessage(e, "Could not remove the selected students."))
+            } finally {
+                bulkRemoving = false
+            }
         }
     }
 
@@ -448,7 +522,7 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
         overviewHandle.state is Async.Failure -> Unit
         else -> {
             AppCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                     SegmentedControl(
                         value = filter,
                         onChange = { filter = it },
@@ -466,6 +540,61 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                         placeholder = "Search students",
                     )
                 }
+                if (students.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = allVisibleSelected,
+                            onCheckedChange = { toggleAllVisible() },
+                            enabled = selectableVisible.isNotEmpty(),
+                            colors = checkboxColors,
+                        )
+                        Text(
+                            "Select all" +
+                                (if (selectableVisible.size != students.size - repSeats.size) " shown" else "") +
+                                " (${selectableVisible.size})",
+                            fontFamily = BodyFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            color = if (selectableVisible.isEmpty()) c.muted else c.ink2,
+                        )
+                    }
+                    if (activeSelection.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${activeSelection.size} selected",
+                                fontFamily = BodyFont,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                color = c.muted,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            AppButton(
+                                text = "Clear",
+                                onClick = { selectedIds = emptySet() },
+                                variant = ButtonVariant.GHOST,
+                                size = ButtonSize.SM,
+                                enabled = !bulkRemoving,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            AppButton(
+                                text = "Remove selected",
+                                onClick = { bulkConfirm = true },
+                                variant = ButtonVariant.DANGER,
+                                size = ButtonSize.SM,
+                                icon = Icons.Outlined.Delete,
+                                enabled = !bulkRemoving,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
                 DividerLine()
                 if (visibleStudents.isEmpty()) {
                     EmptyState(
@@ -481,21 +610,44 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                     visibleStudents.forEachIndexed { index, row ->
                         if (index > 0) DividerLine()
                         val student = row.student
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        val seat = repSeats[student.studentId]
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            if (seat == null) {
+                                Checkbox(
+                                    checked = student.studentId in activeSelection,
+                                    onCheckedChange = { toggleSelected(student.studentId) },
+                                    colors = checkboxColors,
+                                )
+                                Spacer(Modifier.width(4.dp))
+                            } else {
+                                Spacer(Modifier.width(12.dp))
+                            }
+                            Column(Modifier.weight(1f).padding(top = 4.dp, bottom = 4.dp)) {
                             Row(verticalAlignment = Alignment.Top) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(
-                                        student.fullName,
-                                        fontFamily = BodyFont,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp,
-                                        color = c.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            student.fullName,
+                                            fontFamily = BodyFont,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 16.sp,
+                                            lineHeight = 22.sp,
+                                            color = c.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (seat != null) {
+                                            Spacer(Modifier.width(6.dp))
+                                            Badge(seat, tone = "accent")
+                                        }
+                                    }
                                     Spacer(Modifier.height(2.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(student.regNo, fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                                        Text(student.regNo, fontFamily = MonoFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
                                         if (!student.contactEmail.isNullOrBlank()) {
                                             Spacer(Modifier.width(10.dp))
                                             Icon(Icons.Outlined.Mail, contentDescription = null, tint = c.muted, modifier = Modifier.size(12.dp))
@@ -504,13 +656,14 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                                                 student.contactEmail ?: "",
                                                 fontFamily = BodyFont,
                                                 fontSize = 12.sp,
+                                                lineHeight = 16.sp,
                                                 color = c.muted,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         } else {
                                             Spacer(Modifier.width(10.dp))
-                                            Text("No email on file", fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                                            Text("No email on file", fontFamily = BodyFont, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
                                         }
                                     }
                                 }
@@ -534,8 +687,10 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                                 "${student.attended}/${student.total} attended (${student.missed} missed)",
                                 fontFamily = BodyFont,
                                 fontSize = 12.sp,
+                                lineHeight = 16.sp,
                                 color = c.muted,
                             )
+                            }
                         }
                     }
                 }
@@ -553,7 +708,7 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
     val suspicious = suspiciousHandle.dataOrNull
     AppCard(modifier = Modifier.fillMaxWidth()) {
         when {
-            suspiciousHandle.state is Async.Loading -> Column(Modifier.padding(18.dp)) {
+            suspiciousHandle.state is Async.Loading -> Column(Modifier.padding(16.dp)) {
                 Box(Modifier.width(200.dp).height(16.dp).background(c.surface2, RoundedCornerShape(8.dp)))
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.width(260.dp).height(14.dp).background(c.surface2, RoundedCornerShape(8.dp)))
@@ -562,9 +717,10 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                 Text(
                     "Device signals are not available right now. You can still view attendance above.",
                     fontFamily = BodyFont,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
                     color = c.muted,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
                 )
             }
             suspicious != null && suspicious.devices.isEmpty() -> EmptyState(
@@ -584,11 +740,13 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.Devices, contentDescription = null, tint = c.muted, modifier = Modifier.size(17.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Device ", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = c.ink)
+                                Text("Device ", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, color = c.ink)
                                 Text(
                                     device.deviceRef,
-                                    fontFamily = BodyFont,
-                                    fontSize = 13.sp,
+                                    fontFamily = MonoFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
                                     color = c.ink2,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -620,13 +778,14 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                                             account.fullName,
                                             fontFamily = BodyFont,
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.sp,
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
                                             color = c.ink,
                                         )
                                         Spacer(Modifier.width(6.dp))
-                                        Text(account.regNo, fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                                        Text(account.regNo, fontFamily = MonoFont, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 15.sp, color = c.muted)
                                         if (!account.sectionName.isNullOrBlank()) {
-                                            Text(" · ${account.sectionName}", fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                                            Text(" · ${account.sectionName}", fontFamily = BodyFont, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
                                         }
                                     }
                                 }
@@ -726,14 +885,14 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(c.surface2, RoundedCornerShape(14.dp))
+                        .background(c.surface2, RoundedCornerShape(12.dp))
                         .padding(14.dp),
                 ) {
-                    Text(addedName, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
-                    Text(addedRegNo ?: "", fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
+                    Text(addedName, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
+                    Text(addedRegNo ?: "", fontFamily = MonoFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
                 }
                 Spacer(Modifier.height(14.dp))
-                Text("Temporary password", fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = c.muted)
+                Text("Temporary password", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
                 Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
@@ -745,9 +904,10 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                 ) {
                     Text(
                         addedPassword,
-                        fontFamily = BodyFont,
-                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = MonoFont,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 15.sp,
+                        lineHeight = 20.sp,
                         color = c.ink,
                         modifier = Modifier.weight(1f),
                     )
@@ -773,6 +933,7 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
     // --- Manage one student: move or remove --------------------------------
     val managed = manageStudent
     if (managed != null) {
+        val managedSeat = repSeats[managed.studentId]
         val otherSections = (sectionsHandle.dataOrNull ?: emptyList()).filter { it.id != sectionId }
         AlertDialogStyled(
             title = managed.fullName,
@@ -801,20 +962,24 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                     loading = moveBusy,
                     fullWidth = true,
                 )
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(c.dangerSoft.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                        .background(c.dangerSoft.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                         .padding(14.dp),
                 ) {
-                    Text("Remove from section", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                    Text("Remove from section", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Deletes this student's account and attendance history. Use this only when the student has left the class or was added by mistake.",
+                        if (managedSeat != null) {
+                            "Representative accounts cannot be removed here. Ask the admin to replace or remove this seat."
+                        } else {
+                            "Deletes this student's account and attendance history. Use this only when the student has left the class or was added by mistake."
+                        },
                         fontFamily = BodyFont,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
                         color = c.muted,
                     )
                     Spacer(Modifier.height(10.dp))
@@ -824,7 +989,7 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                         variant = ButtonVariant.DANGER,
                         size = ButtonSize.SM,
                         icon = Icons.Outlined.Delete,
-                        enabled = !moveBusy && !removeBusy,
+                        enabled = !moveBusy && !removeBusy && managedSeat == null,
                     )
                 }
             },
@@ -850,6 +1015,80 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
         tone = "danger",
         loading = removeBusy,
     )
+
+    if (bulkConfirm) {
+        val count = activeSelection.size
+        AlertDialogStyled(
+            title = "Remove $count ${if (count == 1) "student" else "students"}?",
+            onDismiss = { if (!bulkRemoving) bulkConfirm = false },
+            description = "This permanently deletes each selected student's account, login and attendance history. This cannot be undone.",
+            content = {
+                Text(
+                    "The following ${if (count == 1) "account" else "accounts"} will no longer be able to sign in or appear in your section:",
+                    fontFamily = BodyFont,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = c.muted,
+                )
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(c.surface2, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    selectedRows.take(12).forEach { row ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                row.student.fullName,
+                                fontFamily = BodyFont,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                color = c.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                row.student.regNo,
+                                fontFamily = MonoFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = c.muted,
+                            )
+                        }
+                    }
+                    if (count > 12) {
+                        Text(
+                            "and ${count - 12} more",
+                            fontFamily = BodyFont,
+                            fontSize = 12.sp,
+                            color = c.muted,
+                        )
+                    }
+                }
+            },
+            footer = {
+                AppButton(
+                    text = "Cancel",
+                    onClick = { if (!bulkRemoving) bulkConfirm = false },
+                    variant = ButtonVariant.GHOST,
+                    enabled = !bulkRemoving,
+                )
+                Spacer(Modifier.width(8.dp))
+                AppButton(
+                    text = "Remove $count ${if (count == 1) "student" else "students"}",
+                    onClick = { removeSelectedNow() },
+                    variant = ButtonVariant.DANGER,
+                    loading = bulkRemoving,
+                )
+            },
+        )
+    }
 }
 
 private fun formatThreshold(value: Double): String =

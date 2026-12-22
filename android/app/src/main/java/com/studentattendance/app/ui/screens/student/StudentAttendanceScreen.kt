@@ -59,12 +59,14 @@ import com.studentattendance.app.ui.components.useAsync
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.ui.theme.riskColorFor
 import com.studentattendance.app.util.RiskState
 import com.studentattendance.app.util.Thresholds
 import com.studentattendance.app.util.attendancePercentRounded
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.formatDate
+import com.studentattendance.app.util.formatPercent
 import com.studentattendance.app.util.formatTimeRange
 import com.studentattendance.app.util.formatTimestamp
 import com.studentattendance.app.util.riskState
@@ -81,8 +83,8 @@ fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
     val profile = state.profile
     val tz = state.settings.timezone
     val attendanceHandle = useAsync("attendance", profile?.id, state.dataVersion, tz) { vm.api.fetchMyAttendance() }
-    val historyHandle = useAsync("history", profile?.id, state.dataVersion) { vm.api.fetchMyHistory() }
-    val disputesHandle = useAsync("my-disputes", profile?.id, state.dataVersion) { vm.api.fetchMyDisputes() }
+    val historyHandle = useAsync("history", profile?.id, state.dataVersion) { vm.api.fetchMyHistory(profile?.id) }
+    val disputesHandle = useAsync("my-disputes", profile?.id, state.dataVersion) { vm.api.fetchMyDisputes(profile?.id) }
 
     var visibleCount by remember { mutableIntStateOf(40) }
     var disputeRecordId by remember { mutableStateOf<String?>(null) }
@@ -107,10 +109,15 @@ fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
     val disputedIds = remember(disputes) { disputes.map { it.recordId }.toSet() }
 
     ScreenColumn {
+        val isRep = profile?.isRep == true
         PageHeading(
             eyebrow = "Your record",
-            title = "Attendance",
-            subtitle = "Every class that was held, newest first. If an absence looks wrong, you can dispute it with your CR or LR.",
+            title = if (isRep) "My attendance" else "Attendance",
+            subtitle = if (isRep) {
+                "Your own attendance as a student in this section, newest first. You can dispute an absence just like any other student."
+            } else {
+                "Every class that was held, newest first. If an absence looks wrong, you can dispute it with your CR or LR."
+            },
         )
 
         val loading = attendanceHandle.state is Async.Loading || historyHandle.state is Async.Loading
@@ -121,69 +128,88 @@ fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
         } else if (att != null) {
             // Summary
             AppCard(modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    SummaryRow("Attended", att.overall.attended.toString(), c.safe)
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
-                    SummaryRow("Missed", att.overall.missed.toString(), c.danger)
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
-                    SummaryRow("Classes held", att.overall.total.toString(), c.ink)
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SummaryStat("Attended", att.overall.attended.toString(), c.safe, Modifier.weight(1f))
+                    Box(Modifier.width(1.dp).height(52.dp).background(c.line))
+                    SummaryStat("Missed", att.overall.missed.toString(), c.danger, Modifier.weight(1f))
+                    Box(Modifier.width(1.dp).height(52.dp).background(c.line))
+                    SummaryStat("Classes held", att.overall.total.toString(), c.ink, Modifier.weight(1f))
                 }
             }
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(24.dp))
             SectionTitle(title = "Subjects", subtitle = "Including subjects from a previous section, if you moved.")
             if (att.subjects.isEmpty()) {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     EmptyState(icon = Icons.Outlined.Book, title = "No subjects yet", description = "Your section's subjects will show up here.")
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    orderedSubjects(att.subjects).forEach { subject ->
-                        val percent = attendancePercentRounded(subject.attended, subject.total)
-                        val st = riskState(subject.attended, subject.total, thresholds)
-                        val info = summarise(subject.attended, subject.total, thresholds)
-                        AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 18.dp) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                                Column(Modifier.weight(1f)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Badge(subject.code, tone = "outline")
-                                        if (!subject.isCurrent) Badge("Previous section", tone = "neutral")
+                AppCard(modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        orderedSubjects(att.subjects).forEachIndexed { index, subject ->
+                            if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+                            val percent = attendancePercentRounded(subject.attended, subject.total)
+                            val st = riskState(subject.attended, subject.total, thresholds)
+                            val info = summarise(subject.attended, subject.total, thresholds)
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            subject.name + if (!subject.isCurrent) "  · Previous section" else "",
+                                            fontFamily = BodyFont,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 16.sp,
+                                            lineHeight = 22.sp,
+                                            color = c.ink,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            "${subject.code} · ${subject.attended} attended · ${subject.missed} missed · ${subject.total} held",
+                                            fontFamily = BodyFont,
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp,
+                                            color = c.muted,
+                                        )
                                     }
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(subject.name, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 22.sp, color = c.ink)
+                                    Spacer(Modifier.width(10.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (st != RiskState.NEUTRAL) {
+                                            Text(
+                                                formatPercent(percent),
+                                                fontFamily = DisplayFont,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 16.sp,
+                                                color = riskColorFor(st),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                        RiskPill(state = st, percent = percent, showLabel = false, small = true)
+                                    }
                                 }
-                                Spacer(Modifier.width(8.dp))
-                                RiskPill(state = st, percent = percent, showLabel = false)
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Text("${subject.attended} attended", fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
-                                Text("${subject.missed} missed", fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
-                                Text("${subject.total} held", fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            if (st != RiskState.NEUTRAL) {
-                                Text(
-                                    when (st) {
-                                        RiskState.SAFE -> if (info.canSkip > 0) "You can skip ${info.canSkip} more ${if (info.canSkip == 1) "class" else "classes"} in this subject." else "Don't skip the next class in this subject."
-                                        RiskState.WARNING -> "Attend the next ${info.toSafe} ${if (info.toSafe == 1) "class" else "classes"} in this subject to reach the safe band (${thresholds.warning.toInt()}%)."
-                                        else -> "Attend the next ${info.mustAttend} ${if (info.mustAttend == 1) "class" else "classes"} to reach ${thresholds.danger.toInt()}%."
-                                    },
-                                    fontFamily = BodyFont,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp,
-                                    color = riskColorFor(st),
-                                )
-                            } else {
-                                Text("No held classes yet for this subject.", fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
+                                Spacer(Modifier.height(6.dp))
+                                if (st != RiskState.NEUTRAL) {
+                                    Text(
+                                        when (st) {
+                                            RiskState.SAFE -> if (info.canSkip > 0) "You can skip ${info.canSkip} more ${if (info.canSkip == 1) "class" else "classes"} in this subject." else "Don't skip the next class in this subject."
+                                            RiskState.WARNING -> "Attend the next ${info.toSafe} ${if (info.toSafe == 1) "class" else "classes"} in this subject to reach the safe band (${thresholds.warning.toInt()}%)."
+                                            else -> "Attend the next ${info.mustAttend} ${if (info.mustAttend == 1) "class" else "classes"} to reach ${thresholds.danger.toInt()}%."
+                                        },
+                                        fontFamily = BodyFont,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp,
+                                        color = riskColorFor(st),
+                                    )
+                                } else {
+                                    Text("No held classes yet for this subject.", fontFamily = BodyFont, fontSize = 14.sp, color = c.muted)
+                                }
                             }
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(24.dp))
             SectionTitle(title = "Your disputes", subtitle = "Absences you asked your CR or LR to review.")
             when {
                 disputesHandle.state is Async.Loading -> LoadingCards(1)
@@ -194,49 +220,56 @@ fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
                         description = "If you were present but marked absent, open the class below and tap Dispute.",
                     )
                 }
-                else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    disputes.forEach { dispute ->
-                        val session = dispute.attendanceRecords?.classSessions
-                        val subject = session?.subjects?.name ?: "Class"
-                        AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        subject + (if (session != null) " · ${formatDate(session.date, "medium")}, period ${session.periodNo}" else ""),
-                                        fontFamily = BodyFont,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp,
-                                        color = c.ink,
-                                    )
-                                    Spacer(Modifier.height(3.dp))
-                                    Text("Sent ${formatTimestamp(dispute.createdAt, tz)}", fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                else -> AppCard(modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        disputes.forEachIndexed { index, dispute ->
+                            if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+                            val session = dispute.attendanceRecords?.classSessions
+                            val subject = session?.subjects?.name ?: "Class"
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            subject,
+                                            fontFamily = BodyFont,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 16.sp,
+                                            lineHeight = 22.sp,
+                                            color = c.ink,
+                                        )
+                                        if (session != null) {
+                                            Text("${formatDate(session.date, "medium")}, period ${session.periodNo}", fontFamily = BodyFont, fontSize = 14.sp, color = c.muted)
+                                        }
+                                        Spacer(Modifier.height(2.dp))
+                                        Text("Sent ${formatTimestamp(dispute.createdAt, tz)}", fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    when (dispute.status) {
+                                        "pending" -> Badge("Waiting for review", tone = "warning", dot = true)
+                                        "approved" -> Badge("Approved", tone = "safe", dot = true)
+                                        else -> Badge("Not approved", tone = "danger", dot = true)
+                                    }
                                 }
-                                Spacer(Modifier.width(8.dp))
-                                when (dispute.status) {
-                                    "pending" -> Badge("Waiting for review", tone = "warning", dot = true)
-                                    "approved" -> Badge("Approved", tone = "safe", dot = true)
-                                    else -> Badge("Not approved", tone = "danger", dot = true)
-                                }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                "“${dispute.message}”",
-                                fontFamily = BodyFont,
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp,
-                                color = c.ink2,
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface2).padding(horizontal = 12.dp, vertical = 10.dp),
-                            )
-                            if (dispute.resolvedAt != null) {
                                 Spacer(Modifier.height(8.dp))
-                                Text("Reviewed ${formatTimestamp(dispute.resolvedAt, tz)}", fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                                Text(
+                                    "“${dispute.message}”",
+                                    fontFamily = BodyFont,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                    color = c.ink2,
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.bgTint).padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                                if (dispute.resolvedAt != null) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("Reviewed ${formatTimestamp(dispute.resolvedAt, tz)}", fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                                }
                             }
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(24.dp))
             SectionTitle(title = "Class history", subtitle = "Tap an absent class to dispute it.")
             when {
                 historyHandle.state is Async.Failure -> ErrorState(message = "Your class history could not be loaded.", onRetry = historyHandle.reload)
@@ -246,15 +279,14 @@ fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
                 else -> {
                     val flat = history.take(visibleCount)
                     val grouped = flat.groupBy { it.date }
-                    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         grouped.forEach { (date, sessions) ->
                             Column {
                                 Text(
-                                    formatDate(date, "weekday").uppercase(),
+                                    formatDate(date, "weekday"),
                                     fontFamily = BodyFont,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    letterSpacing = 0.6.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
                                     color = c.muted,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                                 )
@@ -360,15 +392,12 @@ fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
 }
 
 @Composable
-private fun SummaryRow(label: String, value: String, valueColor: androidx.compose.ui.graphics.Color) {
+private fun SummaryStat(label: String, value: String, valueColor: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
     val c = AppTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label.uppercase(), fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.2.sp, color = c.muted)
-        Text(value, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 30.sp, color = valueColor)
+    Column(modifier = modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text(label, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
+        Spacer(Modifier.height(2.dp))
+        Text(value, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 30.sp, color = valueColor)
     }
 }
 
@@ -392,7 +421,7 @@ private fun HistoryRow(
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(34.dp), contentAlignment = Alignment.Center) {
-                Text("P${session.periodNo}", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = c.muted)
+                Text("P${session.periodNo}", fontFamily = MonoFont, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = c.muted)
             }
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
@@ -401,12 +430,13 @@ private fun HistoryRow(
                         subjectName,
                         fontFamily = BodyFont,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
                         color = if (cancelled) c.muted else c.ink,
                     )
                     if (session.subjects != null) {
                         Spacer(Modifier.width(6.dp))
-                        Text(session.subjects.code, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = c.muted)
+                        Text(session.subjects.code, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = c.muted)
                     }
                 }
                 Spacer(Modifier.height(3.dp))

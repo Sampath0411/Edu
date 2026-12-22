@@ -62,6 +62,7 @@ import com.studentattendance.app.ui.components.SwitchRow
 import com.studentattendance.app.ui.components.useAsync
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.update.UpdateSettingsCard
 import com.studentattendance.app.util.checkPassword
 import com.studentattendance.app.util.errorMessage
@@ -212,16 +213,16 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
         SettingsProfileCard(profile = profile, section = section, timezone = state.settings.timezone)
 
         if (profile.isStudent) {
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(24.dp))
             StudentQrCard(profile = profile)
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(24.dp))
 
         // Appearance
         SettingsAppearanceCard(theme = state.theme, onThemeChange = { vm.setTheme(it) })
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(24.dp))
 
         // Notifications
         SectionTitle(
@@ -250,13 +251,13 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Notifications", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                    Text("Notifications", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
                     Spacer(Modifier.height(2.dp))
                     Text(
                         "Get alerts on this device even when the app is closed.",
                         fontFamily = BodyFont,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
                         color = c.muted,
                     )
                     Spacer(Modifier.height(6.dp))
@@ -292,8 +293,8 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
                 Text(
                     "Notifications are off for this app. Allow them in your device's settings, then come back and try again.",
                     fontFamily = BodyFont,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
                     color = c.warning,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                 )
@@ -344,13 +345,13 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
             Text(
                 "Warning and at-risk alerts, dispute decisions and new-device notices are the only emails we send — and only when notifications are unavailable.",
                 fontFamily = BodyFont,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 lineHeight = 19.sp,
                 color = c.muted,
             )
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(24.dp))
 
         // Quick sign-in
         SectionTitle(
@@ -379,7 +380,7 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Remember this device", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                    Text("Remember this device", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
                     Spacer(Modifier.height(2.dp))
                     Text(
                         if (quickOn) {
@@ -388,8 +389,8 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
                             "Off — sign in with your password."
                         },
                         fontFamily = BodyFont,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
                         color = c.muted,
                     )
                 }
@@ -413,18 +414,18 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
             )
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(24.dp))
 
         // Password
         SectionTitle(
             title = "Password",
             subtitle = "Use at least 12 characters with upper and lower case letters, a number and a symbol.",
         )
-        AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 18.dp) {
+        AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionIcon(Icons.Outlined.Shield)
                 Spacer(Modifier.width(12.dp))
-                Text("Change password", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                Text("Change password", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
             }
             Spacer(Modifier.height(14.dp))
 
@@ -500,7 +501,7 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
             }
             if (confirmPassword.isNotEmpty() && confirmPassword != newPassword) {
                 Spacer(Modifier.height(6.dp))
-                Text("The two passwords do not match.", fontFamily = BodyFont, fontSize = 13.sp, color = c.danger)
+                Text("The two passwords do not match.", fontFamily = BodyFont, fontSize = 14.sp, color = c.danger)
             }
             Spacer(Modifier.height(16.dp))
             AppButton(
@@ -516,7 +517,7 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
             )
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(24.dp))
 
         // App updates
         SectionTitle(
@@ -525,14 +526,14 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
         )
         UpdateSettingsCard()
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(24.dp))
 
         // Session
         SectionTitle(
             title = "Session",
             subtitle = "Signed in on this device. Only one device can be signed in to an account at a time; signing in on another device signs this one out.",
         )
-        AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 18.dp) {
+        AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.surface2),
@@ -542,11 +543,11 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(profile.regNo, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                    Text(profile.regNo, fontFamily = MonoFont, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = c.ink)
                     Text(
                         "Signing out also turns off local notifications for this device.",
                         fontFamily = BodyFont,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         color = c.muted,
                     )
                 }

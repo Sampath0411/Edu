@@ -296,6 +296,7 @@ function AppRoutes() {
           {isRep ? (
             <>
               <Route path="/mark" element={<MarkAttendancePage />} />
+              <Route path="/attendance" element={<StudentAttendancePage />} />
               <Route path="/section" element={<RepSectionPage />} />
               <Route path="/reports" element={<ReportsPage />} />
             </>

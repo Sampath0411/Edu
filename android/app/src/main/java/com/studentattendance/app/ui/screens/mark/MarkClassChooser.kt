@@ -92,11 +92,10 @@ internal fun MarkClassChooser(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    "PERIOD ${slot.periodNo}",
+                                    "Period ${slot.periodNo}",
                                     fontFamily = BodyFont,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    letterSpacing = 0.6.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
                                     color = if (active) c.accent else c.muted,
                                 )
                                 when (existing?.status) {
@@ -167,11 +166,10 @@ internal fun MarkClassChooser(
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp)) {
                         Text(
-                            "NOT ON TIMETABLE",
+                            "Not on timetable",
                             fontFamily = BodyFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            letterSpacing = 0.6.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
                             color = if (activeCustom) c.accent else c.muted,
                         )
                         Spacer(Modifier.height(5.dp))

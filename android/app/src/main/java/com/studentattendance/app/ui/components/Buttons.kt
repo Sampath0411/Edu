@@ -78,7 +78,8 @@ fun AppButton(
         ButtonVariant.SOFT -> c.accent
     }
     val border = when (variant) {
-        ButtonVariant.SECONDARY -> BorderStroke(1.dp, c.lineStrong)
+        ButtonVariant.SECONDARY -> BorderStroke(1.dp, c.line)
+        ButtonVariant.SOFT -> null
         else -> null
     }
     val hPad = when (size) {
@@ -92,14 +93,14 @@ fun AppButton(
         ButtonSize.LG -> 14.dp
     }
     val fontSize = when (size) {
-        ButtonSize.SM -> 13.sp
-        ButtonSize.MD -> 15.sp
-        ButtonSize.LG -> 16.sp
+        ButtonSize.SM -> 12.sp
+        ButtonSize.MD -> 14.sp
+        ButtonSize.LG -> 15.sp
     }
     val minHeight = when (size) {
         ButtonSize.SM -> 36.dp
         ButtonSize.MD -> 44.dp
-        ButtonSize.LG -> 52.dp
+        ButtonSize.LG -> 48.dp
     }
     val iconSize = if (size == ButtonSize.SM) 16.dp else 18.dp
     val active = enabled && !loading
@@ -111,7 +112,7 @@ fun AppButton(
         color = bg,
         contentColor = fg,
         border = border,
-        shadowElevation = if (variant == ButtonVariant.PRIMARY) 2.dp else 0.dp,
+        shadowElevation = 0.dp,
     ) {
         Row(
             modifier = Modifier
@@ -160,10 +161,10 @@ fun AppIconButton(
         Surface(
             onClick = onClick,
             enabled = enabled,
-            shape = CircleShape,
-            color = c.surface,
+            shape = RoundedCornerShape(12.dp),
+            color = Color.Transparent,
             contentColor = c.ink2,
-            border = BorderStroke(1.dp, c.line),
+            border = null,
             modifier = Modifier.size(40.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {

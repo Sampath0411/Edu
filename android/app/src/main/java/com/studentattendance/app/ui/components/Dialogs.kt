@@ -91,15 +91,15 @@ fun AlertDialogStyled(
                 .padding(horizontal = 18.dp, vertical = 24.dp)
                 .widthIn(max = if (large) 620.dp else 460.dp)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
             color = c.surface,
             border = BorderStroke(1.dp, c.line),
             shadowElevation = 12.dp,
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
-                Text(title, fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 26.sp, color = c.ink)
+                Text(title, fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp, color = c.ink)
                 if (description != null) {
-                    Text(description, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 21.sp, color = c.muted, modifier = Modifier.padding(top = 6.dp))
+                    Text(description, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.muted, modifier = Modifier.padding(top = 6.dp))
                 }
                 Spacer(Modifier.height(16.dp))
                 Column(

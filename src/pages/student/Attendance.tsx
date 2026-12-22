@@ -31,6 +31,7 @@ import { queryKeys, useMyAttendance, useMyDisputes, useMyHistory, type HistorySe
 import { submitDispute, errorMessage } from '../../lib/api';
 import {
   attendancePercentRounded,
+  formatPercent,
   riskState,
   statusLabel,
   summarise,
@@ -62,12 +63,13 @@ function effectiveStatus(session: HistorySession): AttendanceStatus | null {
 }
 
 export default function StudentAttendancePage() {
-  const { settings } = useAuth();
+  const { profile, settings } = useAuth();
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const isRep = profile?.role === 'cr' || profile?.role === 'lr';
   const attendanceQuery = useMyAttendance();
-  const historyQuery = useMyHistory();
-  const disputesQuery = useMyDisputes(true);
+  const historyQuery = useMyHistory(profile?.id);
+  const disputesQuery = useMyDisputes(true, profile?.id);
   const [visibleCount, setVisibleCount] = useState(40);
   const [disputeTarget, setDisputeTarget] = useState<{ recordId: string; label: string } | null>(null);
   const [disputeMessage, setDisputeMessage] = useState('');
@@ -123,11 +125,15 @@ export default function StudentAttendancePage() {
   const loading = attendanceQuery.isLoading || historyQuery.isLoading;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHeading
         eyebrow="Your record"
-        title="Attendance"
-        subtitle="Every class that was held, newest first. If an absence looks wrong, you can dispute it with your CR or LR."
+        title={isRep ? 'My attendance' : 'Attendance'}
+        subtitle={
+          isRep
+            ? 'Your own attendance as a student in this section, newest first. You can dispute an absence just like any other student.'
+            : 'Every class that was held, newest first. If an absence looks wrong, you can dispute it with your CR or LR.'
+        }
       />
 
       {loading ? (
@@ -141,15 +147,15 @@ export default function StudentAttendancePage() {
         <>
           {/* Summary */}
           {attendanceQuery.data ? (
-            <Card className="grid gap-0 sm:grid-cols-3">
+            <Card className="grid gap-0 overflow-hidden sm:grid-cols-3">
               {[
                 { label: 'Attended', value: attendanceQuery.data.overall.attended, tone: 'text-safe' },
                 { label: 'Missed', value: attendanceQuery.data.overall.missed, tone: 'text-danger' },
                 { label: 'Classes held', value: attendanceQuery.data.overall.total, tone: 'text-ink' },
               ].map((item, index) => (
-                <div key={item.label} className={cx('px-5 py-4', index > 0 && 'border-t border-line sm:border-t-0 sm:border-l')}>
-                  <p className="text-xs font-bold tracking-[0.12em] text-muted uppercase">{item.label}</p>
-                  <p className={cx('tnum mt-1 font-display text-3xl font-bold', item.tone)}>{item.value}</p>
+                <div key={item.label} className={cx('px-4 py-3', index > 0 && 'border-t border-line sm:border-t-0 sm:border-l')}>
+                  <p className="text-xs leading-4 font-semibold text-muted">{item.label}</p>
+                  <p className={cx('tnum mt-0.5 font-display text-2xl leading-[30px] font-bold', item.tone)}>{item.value}</p>
                 </div>
               ))}
             </Card>
@@ -163,51 +169,47 @@ export default function StudentAttendancePage() {
                 <EmptyState icon={BookOpen} title="No subjects yet" description="Your section's subjects will show up here." />
               </Card>
             ) : (
-              <ul className="grid gap-3.5 md:grid-cols-2">
-                {(attendanceQuery.data?.subjects ?? []).map((subject) => {
-                  const percent = attendancePercentRounded(subject.attended, subject.total);
-                  const state = riskState(subject.attended, subject.total, thresholds);
-                  const info = summarise(subject.attended, subject.total, thresholds);
-                  return (
-                    <Card as="li" key={subject.subject_id} className="p-4 sm:p-5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Badge tone="outline">{subject.code}</Badge>
-                            {!subject.is_current ? <Badge tone="neutral">Previous section</Badge> : null}
+              <Card className="overflow-hidden">
+                <ul className="divide-y divide-line">
+                  {(attendanceQuery.data?.subjects ?? []).map((subject) => {
+                    const percent = attendancePercentRounded(subject.attended, subject.total);
+                    const state = riskState(subject.attended, subject.total, thresholds);
+                    const info = summarise(subject.attended, subject.total, thresholds);
+                    return (
+                      <li key={subject.subject_id} className="flex flex-col gap-1.5 px-4 py-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <h3 className="text-base leading-[22px] font-semibold text-ink">
+                              {subject.name}
+                              {!subject.is_current ? <span className="ml-2 text-xs font-medium text-muted">Previous section</span> : null}
+                            </h3>
+                            <p className="tnum mt-0.5 text-sm leading-5 text-muted">
+                              <span className="font-mono">{subject.code}</span> · {subject.attended} attended · {subject.missed} missed · {subject.total} held
+                            </p>
                           </div>
-                          <h3 className="mt-2 text-[1.05rem] leading-snug font-semibold">{subject.name}</h3>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span className={cx('tnum font-display text-base font-semibold', riskTextClass(state))}>{formatPercent(percent)}</span>
+                            <RiskPill state={state} percent={percent} showLabel={false} size="sm" />
+                          </div>
                         </div>
-                        <RiskPill state={state} percent={percent} showLabel={false} />
-                      </div>
-                      <div className="tnum mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
-                        <span>
-                          <strong className="text-ink">{subject.attended}</strong> attended
-                        </span>
-                        <span>
-                          <strong className="text-ink">{subject.missed}</strong> missed
-                        </span>
-                        <span>
-                          <strong className="text-ink">{subject.total}</strong> held
-                        </span>
-                      </div>
-                      {state !== 'neutral' ? (
-                        <p className={cx('mt-2.5 text-sm font-semibold', riskTextClass(state))}>
-                          {state === 'safe'
-                            ? info.canSkip > 0
-                              ? `You can skip ${info.canSkip} more ${info.canSkip === 1 ? 'class' : 'classes'} in this subject.`
-                              : `Don't skip the next class in this subject.`
-                            : state === 'warning'
-                              ? `Attend the next ${info.toSafe} ${info.toSafe === 1 ? 'class' : 'classes'} in this subject to reach the safe band (${thresholds.warning}%).`
-                              : `Attend the next ${info.mustAttend} ${info.mustAttend === 1 ? 'class' : 'classes'} to reach ${thresholds.danger}%.`}
-                        </p>
-                      ) : (
-                        <p className="mt-2.5 text-sm text-muted">No held classes yet for this subject.</p>
-                      )}
-                    </Card>
-                  );
-                })}
-              </ul>
+                        {state !== 'neutral' ? (
+                          <p className={cx('text-sm font-medium', riskTextClass(state))}>
+                            {state === 'safe'
+                              ? info.canSkip > 0
+                                ? `You can skip ${info.canSkip} more ${info.canSkip === 1 ? 'class' : 'classes'} in this subject.`
+                                : `Don't skip the next class in this subject.`
+                              : state === 'warning'
+                                ? `Attend the next ${info.toSafe} ${info.toSafe === 1 ? 'class' : 'classes'} in this subject to reach the safe band (${thresholds.warning}%).`
+                                : `Attend the next ${info.mustAttend} ${info.mustAttend === 1 ? 'class' : 'classes'} to reach ${thresholds.danger}%.`}
+                          </p>
+                        ) : (
+                          <p className="text-sm text-muted">No held classes yet for this subject.</p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Card>
             )}
           </section>
 
@@ -225,47 +227,49 @@ export default function StudentAttendancePage() {
                 />
               </Card>
             ) : (
-              <ul className="space-y-3">
-                {(disputesQuery.data ?? []).map((dispute) => {
-                  const session = dispute.attendance_records?.class_sessions;
-                  const subject = session?.subjects?.name ?? 'Class';
-                  return (
-                    <Card as="li" key={dispute.id} className="p-4 sm:p-5">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-semibold text-ink">
-                            {subject}
-                            {session ? (
-                              <span className="font-normal text-muted">
-                                {' '}
-                                · {formatDate(session.date, 'medium')}, period {session.period_no}
-                              </span>
-                            ) : null}
-                          </p>
-                          <p className="mt-1 text-xs text-muted">Sent {formatTimestamp(dispute.created_at, settings.timezone)}</p>
+              <Card className="overflow-hidden">
+                <ul className="divide-y divide-line">
+                  {(disputesQuery.data ?? []).map((dispute) => {
+                    const session = dispute.attendance_records?.class_sessions;
+                    const subject = session?.subjects?.name ?? 'Class';
+                    return (
+                      <li key={dispute.id} className="px-4 py-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-base leading-[22px] font-semibold text-ink">
+                              {subject}
+                              {session ? (
+                                <span className="text-sm font-normal text-muted">
+                                  {' '}
+                                  · {formatDate(session.date, 'medium')}, period {session.period_no}
+                                </span>
+                              ) : null}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted">Sent {formatTimestamp(dispute.created_at, settings.timezone)}</p>
+                          </div>
+                          {dispute.status === 'pending' ? (
+                            <Badge tone="warning" dot>
+                              Waiting for review
+                            </Badge>
+                          ) : dispute.status === 'approved' ? (
+                            <Badge tone="safe" dot>
+                              Approved
+                            </Badge>
+                          ) : (
+                            <Badge tone="danger" dot>
+                              Not approved
+                            </Badge>
+                          )}
                         </div>
-                        {dispute.status === 'pending' ? (
-                          <Badge tone="warning" dot>
-                            Waiting for review
-                          </Badge>
-                        ) : dispute.status === 'approved' ? (
-                          <Badge tone="safe" dot>
-                            Approved
-                          </Badge>
-                        ) : (
-                          <Badge tone="danger" dot>
-                            Not approved
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="mt-2.5 rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm text-ink-2">“{dispute.message}”</p>
-                      {dispute.resolved_at ? (
-                        <p className="mt-2 text-xs text-muted">Reviewed {formatTimestamp(dispute.resolved_at, settings.timezone)}</p>
-                      ) : null}
-                    </Card>
-                  );
-                })}
-              </ul>
+                        <p className="mt-2 rounded-xl bg-bg-tint px-3 py-2 text-sm text-ink-2">“{dispute.message}”</p>
+                        {dispute.resolved_at ? (
+                          <p className="mt-1.5 text-xs text-muted">Reviewed {formatTimestamp(dispute.resolved_at, settings.timezone)}</p>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Card>
             )}
           </section>
 
@@ -282,7 +286,7 @@ export default function StudentAttendancePage() {
               <div className="space-y-5">
                 {historyByDate.map(([date, sessions]) => (
                   <div key={date}>
-                    <h3 className="mb-2 px-1 text-sm font-bold tracking-wide text-muted uppercase">{formatDate(date, 'weekday')}</h3>
+                    <h3 className="mb-2 px-1 text-sm font-semibold text-muted">{formatDate(date, 'weekday')}</h3>
                     <Card>
                       <ul className="divide-y divide-line">
                         {sessions.map((session) => {

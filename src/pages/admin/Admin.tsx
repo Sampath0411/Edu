@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
@@ -49,6 +49,7 @@ import {
 import {
   adminCreateSection,
   adminMoveStudent,
+  adminRemoveStudentsBulk,
   adminUpdateSettings,
   errorMessage,
   importStudents,
@@ -65,13 +66,15 @@ import {
 } from '../../lib/importSheet';
 import { validateEmail, validateRegNo } from '../../lib/validation';
 import type { ImportResult, Profile, Section, TempCredentials } from '../../types';
+import { AdminNoticesTab } from './AdminNoticesTab';
 
-type Tab = 'students' | 'import' | 'reps' | 'rules';
+type Tab = 'students' | 'import' | 'reps' | 'notices' | 'rules';
 
 const TAB_OPTIONS: { value: Tab; label: string }[] = [
   { value: 'students', label: 'Students' },
   { value: 'import', label: 'Import' },
   { value: 'reps', label: 'Representatives' },
+  { value: 'notices', label: 'Notices' },
   { value: 'rules', label: 'Rules' },
 ];
 
@@ -241,6 +244,9 @@ function StudentsTab({
   const [moveSectionId, setMoveSectionId] = useState('');
   const [moveDate, setMoveDate] = useState(() => todayIn(settings.timezone));
   const [moveError, setMoveError] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const selectAllRef = useRef<HTMLInputElement>(null);
 
   const addMutation = useMutation({
     mutationFn: async () => {
@@ -324,6 +330,36 @@ function StudentsTab({
     onError: (error) => setMoveError(errorMessage(error, 'Could not move the student.')),
   });
 
+  const bulkRemoveMutation = useMutation({
+    mutationFn: (profileIds: string[]) => adminRemoveStudentsBulk(profileIds),
+    onSuccess: async (result) => {
+      setBulkConfirmOpen(false);
+      setSelectedIds(new Set(result.failed.map((item) => item.profile_id)));
+      if (result.failed.length > 0) {
+        toast(
+          `Removed ${result.removed.length} ${result.removed.length === 1 ? 'student' : 'students'}. ${result.failed.length} could not be removed.`,
+          result.removed.length > 0 ? 'info' : 'error',
+        );
+      } else {
+        toast(
+          `Removed ${result.removed.length} ${result.removed.length === 1 ? 'student' : 'students'}.`,
+          'success',
+        );
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['profiles'] }),
+        queryClient.invalidateQueries({ queryKey: ['overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['report'] }),
+        queryClient.invalidateQueries({ queryKey: ['reps'] }),
+        queryClient.invalidateQueries({ queryKey: ['sections'] }),
+      ]);
+    },
+    onError: (error) => {
+      setBulkConfirmOpen(false);
+      toast(errorMessage(error, 'Could not remove the selected students.'), 'error');
+    },
+  });
+
   const students = useMemo(() => rosterQuery.data ?? [], [rosterQuery.data]);
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -332,6 +368,48 @@ function StudentsTab({
       (student) => student.full_name.toLowerCase().includes(q) || student.reg_no.toLowerCase().includes(q) || (student.contact_email ?? '').toLowerCase().includes(q),
     );
   }, [students, search]);
+
+  const allVisibleSelected = visible.length > 0 && visible.every((student) => selectedIds.has(student.id));
+  const someVisibleSelected = visible.some((student) => selectedIds.has(student.id));
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someVisibleSelected && !allVisibleSelected;
+    }
+  }, [someVisibleSelected, allVisibleSelected]);
+
+  // Drop selections that no longer exist after a refresh.
+  useEffect(() => {
+    const validIds = new Set(students.map((student) => student.id));
+    const timer = window.setTimeout(() => {
+      setSelectedIds((prev) => {
+        const next = new Set([...prev].filter((id) => validIds.has(id)));
+        return next.size === prev.size ? prev : next;
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [students]);
+
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAllVisible() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const student of visible) next.delete(student.id);
+      } else {
+        for (const student of visible) next.add(student.id);
+      }
+      return next;
+    });
+  }
 
   const otherSections = (sectionsQuery.data ?? []).filter((s) => s.id !== section.id);
   const today = todayIn(settings.timezone);
@@ -374,7 +452,7 @@ function StudentsTab({
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search name, reg no, email"
-                className="pl-9"
+                className="min-h-12 rounded-full pl-10"
                 autoComplete="off"
               />
             </div>
@@ -383,6 +461,44 @@ function StudentsTab({
             </Button>
           </div>
         </div>
+
+        {students.length > 0 && !rosterQuery.isLoading && !rosterQuery.isError ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-bg-tint/60 px-4 py-2.5 sm:px-5">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-2">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                checked={allVisibleSelected}
+                onChange={toggleAllVisible}
+                aria-label="Select all visible students"
+                className="size-4 accent-accent"
+              />
+              Select all{visible.length !== students.length ? ` shown (${visible.length})` : ''}
+            </label>
+            {selectedIds.size > 0 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-muted">{selectedIds.size} selected</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelectedIds(new Set())}
+                  disabled={bulkRemoveMutation.isPending}
+                >
+                  Clear
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  icon={UserMinus}
+                  onClick={() => setBulkConfirmOpen(true)}
+                  disabled={bulkRemoveMutation.isPending}
+                >
+                  Remove selected
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {rosterQuery.isLoading ? (
           <div className="space-y-3 p-5">
@@ -411,9 +527,16 @@ function StudentsTab({
           <ul className="divide-y divide-line">
             {visible.map((student) => (
               <li key={student.id} className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3.5 sm:px-5">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.has(student.id)}
+                  onChange={() => toggleSelected(student.id)}
+                  aria-label={`Select ${student.full_name}`}
+                  className="size-4 shrink-0 accent-accent"
+                />
                 <div className="min-w-0 flex-1 basis-52">
-                  <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
-                    <span className="truncate">{student.full_name}</span>
+                  <p className="flex flex-wrap items-center gap-2 text-base leading-[22px] font-semibold text-ink">
+                    <span className="min-w-0 break-words">{student.full_name}</span>
                     {student.must_change_password ? (
                       <Badge tone="warning" className="font-medium">
                         Temp password
@@ -539,6 +662,42 @@ function StudentsTab({
           </Field>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={bulkConfirmOpen}
+        onClose={() => {
+          if (!bulkRemoveMutation.isPending) setBulkConfirmOpen(false);
+        }}
+        onConfirm={() => {
+          if (selectedIds.size > 0) bulkRemoveMutation.mutate([...selectedIds]);
+        }}
+        title={`Remove ${selectedIds.size} ${selectedIds.size === 1 ? 'student' : 'students'}?`}
+        description="This permanently deletes each selected student's account, login and attendance history. This cannot be undone."
+        confirmLabel={`Remove ${selectedIds.size} ${selectedIds.size === 1 ? 'student' : 'students'}`}
+        tone="danger"
+        loading={bulkRemoveMutation.isPending}
+      >
+        <div className="space-y-2">
+          <p className="text-sm text-muted">
+            The following {selectedIds.size === 1 ? 'account' : 'accounts'} will no longer be able to sign in or appear in{' '}
+            {section.name}:
+          </p>
+          <ul className="max-h-40 space-y-1 overflow-y-auto rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm">
+            {students
+              .filter((student) => selectedIds.has(student.id))
+              .slice(0, 12)
+              .map((student) => (
+                <li key={student.id} className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="font-semibold text-ink">{student.full_name}</span>
+                  <span className="font-mono text-xs text-muted">{student.reg_no}</span>
+                </li>
+              ))}
+            {selectedIds.size > 12 ? (
+              <li className="text-xs text-muted">and {selectedIds.size - 12} more</li>
+            ) : null}
+          </ul>
+        </div>
+      </ConfirmDialog>
 
       <Modal
         open={addOpen}
@@ -1270,6 +1429,7 @@ function RulesTab() {
   const [warning, setWarning] = useState(String(settings.warning_threshold));
   const [excused, setExcused] = useState(settings.excused_counts_present);
   const [timezone, setTimezone] = useState(settings.timezone);
+  const [timeoutEnabled, setTimeoutEnabled] = useState(settings.student_session_timeout_enabled);
   const [formError, setFormError] = useState<string | null>(null);
 
   const timezoneOptions = useMemo(() => {
@@ -1286,7 +1446,7 @@ function RulesTab() {
       if (!Number.isInteger(warn) || warn < 1 || warn > 100) throw new Error('The safe threshold must be a whole number from 1 to 100.');
       if (warn < danger) throw new Error('The safe threshold must be at least the minimum attendance percentage.');
       if (!timezone.trim()) throw new Error('Choose a timezone.');
-      return adminUpdateSettings(danger, warn, excused, timezone.trim());
+      return adminUpdateSettings(danger, warn, excused, timezone.trim(), timeoutEnabled);
     },
     onSuccess: async () => {
       setFormError(null);
@@ -1315,7 +1475,8 @@ function RulesTab() {
     threshold !== String(settings.attendance_threshold) ||
     warning !== String(settings.warning_threshold) ||
     excused !== settings.excused_counts_present ||
-    timezone !== settings.timezone;
+    timezone !== settings.timezone ||
+    timeoutEnabled !== settings.student_session_timeout_enabled;
 
   return (
     <div className="space-y-5">
@@ -1400,6 +1561,22 @@ function RulesTab() {
             <Switch checked={excused} onChange={setExcused} label="OD and medical leave counts as present" />
           </div>
 
+          <div className="flex items-start justify-between gap-4 rounded-xl border border-line px-3.5 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-ink">Student session timeout (3 minutes)</p>
+              <p className="mt-0.5 text-sm text-muted">
+                When on, student accounts are signed out automatically 3 minutes after signing in and see a countdown in
+                the app. Turn off to let students stay signed in. Representatives and admins are never signed out by this
+                timer.
+              </p>
+            </div>
+            <Switch
+              checked={timeoutEnabled}
+              onChange={setTimeoutEnabled}
+              label="Sign students out after 3 minutes"
+            />
+          </div>
+
           <Field label="College timezone" htmlFor="rules-timezone" hint="Used for “today”, daily reminders and timestamps.">
             <Select id="rules-timezone" value={timezone} onChange={(event) => setTimezone(event.target.value)} className="sm:max-w-sm">
               {timezoneOptions.map((zone) => (
@@ -1420,6 +1597,7 @@ function RulesTab() {
                 setWarning(String(settings.warning_threshold));
                 setExcused(settings.excused_counts_present);
                 setTimezone(settings.timezone);
+                setTimeoutEnabled(settings.student_session_timeout_enabled);
                 setFormError(null);
               }}
             >
@@ -1487,8 +1665,8 @@ export default function AdminPage() {
   return (
     <div className="space-y-6">
       <PageHeading
-        eyebrow="Admin"
-        title="Admin tools"
+        eyebrow="Admin · enrollment & rules"
+        title="Admin console"
         subtitle="Sections, students, representatives and the rules that decide who is safe, on warning or at risk."
         action={credentialsButton}
       />
@@ -1532,10 +1710,19 @@ export default function AdminPage() {
           <div className="overflow-x-auto pb-1">
             <SegmentedControl<Tab> label="Admin sections" value={tab} onChange={setTab} options={TAB_OPTIONS} />
           </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="soft" size="md" icon={UserPlus} onClick={() => setTab('students')}>
+              Add student
+            </Button>
+            <Button variant="secondary" size="md" icon={Upload} onClick={() => setTab('import')}>
+              Import CSV
+            </Button>
+          </div>
 
           {tab === 'students' ? <StudentsTab key={`students-${activeSection.id}`} section={activeSection} onIssued={handleIssued} /> : null}
           {tab === 'import' ? <ImportTab key={`import-${activeSection.id}`} section={activeSection} onIssued={handleIssued} /> : null}
           {tab === 'reps' ? <RepsTab key={`reps-${activeSection.id}`} section={activeSection} onIssued={handleIssued} /> : null}
+          {tab === 'notices' ? <AdminNoticesTab key={`notices-${activeSection.id}`} section={activeSection} sections={sections} /> : null}
           {tab === 'rules' ? <RulesTab /> : null}
         </>
       ) : null}

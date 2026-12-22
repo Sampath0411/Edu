@@ -48,9 +48,11 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -104,10 +107,12 @@ import com.studentattendance.app.ui.screens.student.StudentTimetableScreen
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.update.UpdateBannerHost
 import com.studentattendance.app.util.formatSessionRemaining
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class NavItem(val route: String, val label: String, val shortLabel: String, val icon: ImageVector)
@@ -125,6 +130,7 @@ fun navFor(role: String?): List<NavItem> {
     if (role == "cr" || role == "lr") {
         return listOf(
             NavItem("mark", "Mark attendance", "Mark", Icons.Rounded.Edit),
+            NavItem("attendance", "My attendance", "Mine", Icons.Rounded.EventAvailable),
             NavItem("section", "My section", "Section", Icons.Rounded.Groups),
             NavItem("reports", "Reports", "Reports", Icons.Rounded.BarChart),
             NavItem("notifications", "Alerts", "Alerts", Icons.Rounded.Notifications),
@@ -237,20 +243,23 @@ fun SessionTimerChip(deadline: Long?) {
         Spacer(Modifier.width(5.dp))
         Text(
             formatSessionRemaining(remaining),
-            fontFamily = BodyFont,
-            fontWeight = FontWeight.Bold,
+            fontFamily = MonoFont,
+            fontWeight = FontWeight.Medium,
             fontSize = 13.sp,
             color = if (urgent) c.danger else c.ink2,
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
     val c = AppTheme.colors
     val context = LocalContext.current
     val online = rememberOnline()
     val nav = rememberNavController()
+    val refreshScope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
     val role = state.profile?.role
     val items = navFor(role)
     val home = homeRouteFor(role)
@@ -305,7 +314,7 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(c.bg.copy(alpha = 0.96f))
+                .background(c.bg)
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp)
                 .height(60.dp),
@@ -355,16 +364,36 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
         UpdateBannerHost()
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            NavHost(navController = nav, startDestination = home) {
-                composable("home") { StudentHomeScreen(vm, state, go) }
-                composable("attendance") { StudentAttendanceScreen(vm, state) }
-                composable("timetable") { StudentTimetableScreen(vm, state) }
-                composable("notifications") { NotificationsScreen(vm, state, go) }
-                composable("settings") { SettingsScreen(vm, state) }
-                composable("mark") { MarkScreen(vm, state) }
-                composable("section") { SectionScreen(vm, state) }
-                composable("reports") { ReportsScreen(vm, state, go) }
-                composable("admin") { AdminScreen(vm, state) }
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    if (refreshing) return@PullToRefreshBox
+                    refreshing = true
+                    refreshScope.launch {
+                        try {
+                            vm.bumpDataVersion()
+                            vm.refreshSettings()
+                            vm.refreshUnreadCount()
+                            // Keep the spinner visible briefly so the gesture
+                            // feels acknowledged even on a fast connection.
+                            delay(450)
+                        } finally {
+                            refreshing = false
+                        }
+                    }
+                },
+            ) {
+                NavHost(navController = nav, startDestination = home) {
+                    composable("home") { StudentHomeScreen(vm, state, go) }
+                    composable("attendance") { StudentAttendanceScreen(vm, state) }
+                    composable("timetable") { StudentTimetableScreen(vm, state) }
+                    composable("notifications") { NotificationsScreen(vm, state, go) }
+                    composable("settings") { SettingsScreen(vm, state) }
+                    composable("mark") { MarkScreen(vm, state) }
+                    composable("section") { SectionScreen(vm, state) }
+                    composable("reports") { ReportsScreen(vm, state, go) }
+                    composable("admin") { AdminScreen(vm, state) }
+                }
             }
         }
 
@@ -428,8 +457,8 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
                                     Text(
                                         item.shortLabel,
                                         fontFamily = BodyFont,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp,
                                         color = c.accentInk,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,

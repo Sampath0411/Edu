@@ -46,6 +46,7 @@ import com.studentattendance.app.ui.components.SectionTitle
 import com.studentattendance.app.ui.components.useAsync
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.formatTimestamp
 import kotlinx.coroutines.launch
@@ -112,7 +113,7 @@ internal fun SectionNoticesTab(vm: AppViewModel, state: AppUiState, sectionId: S
                 title = "Send a notice",
                 subtitle = "Every student in your section gets it in Alerts right away - and on their devices if push is on.",
             )
-            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 18.dp) {
+            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier.size(40.dp).background(c.accentSoft, RoundedCornerShape(12.dp)),
@@ -122,8 +123,8 @@ internal fun SectionNoticesTab(vm: AppViewModel, state: AppUiState, sectionId: S
                     }
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text("New notice", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
-                        Text("Only students in your section receive it.", fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
+                        Text("New notice", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
+                        Text("Only students in your section receive it.", fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.muted)
                     }
                 }
                 if (error != null) {
@@ -230,15 +231,18 @@ private fun NoticeRow(notice: SectionNotice, profile: Profile, timezone: String)
                 notice.title,
                 fontFamily = BodyFont,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp,
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
                 color = c.ink,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 formatTimestamp(notice.createdAt, timezone) + if (notice.authorId == profile.id) " - You" else "",
-                fontFamily = BodyFont,
-                fontSize = 11.sp,
+                fontFamily = MonoFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
                 color = c.muted,
             )
         }
@@ -247,7 +251,7 @@ private fun NoticeRow(notice: SectionNotice, profile: Profile, timezone: String)
             notice.body,
             fontFamily = BodyFont,
             fontSize = 14.sp,
-            lineHeight = 21.sp,
+            lineHeight = 20.sp,
             color = c.ink2,
         )
     }

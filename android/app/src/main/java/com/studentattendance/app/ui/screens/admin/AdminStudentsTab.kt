@@ -16,12 +16,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,6 +67,7 @@ import com.studentattendance.app.ui.components.useAsync
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.formatDate
 import com.studentattendance.app.util.isValidIsoDate
@@ -93,7 +97,8 @@ private fun AdminDateField(label: String, iso: String, onClick: () -> Unit, modi
                 Text(
                     if (isValidIsoDate(iso)) formatDate(iso, "medium") else "Choose a date",
                     fontFamily = BodyFont,
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
                     color = c.ink,
                 )
                 Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = c.muted)
@@ -138,6 +143,15 @@ internal fun AdminStudentsTab(
     var addEmail by remember { mutableStateOf("") }
     var addError by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
+
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var bulkConfirm by remember { mutableStateOf(false) }
+    var bulkRemoving by remember { mutableStateOf(false) }
+    val checkboxColors = CheckboxDefaults.colors(
+        checkedColor = c.accent,
+        uncheckedColor = c.lineStrong,
+        checkmarkColor = c.accentInk,
+    )
 
     fun openAddStudent() {
         addRegNo = ""
@@ -201,6 +215,50 @@ internal fun AdminStudentsTab(
                 (it.contactEmail ?: "").lowercase(Locale.US).contains(q)
         }
     }
+    val activeSelection = remember(selectedIds, students) {
+        val valid = students.map { it.id }.toSet()
+        selectedIds.filter { it in valid }.toSet()
+    }
+    val allVisibleSelected = visible.isNotEmpty() && visible.all { it.id in activeSelection }
+
+    fun toggleSelected(id: String) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
+
+    fun toggleAllVisible() {
+        selectedIds = if (allVisibleSelected) {
+            selectedIds - visible.map { it.id }.toSet()
+        } else {
+            selectedIds + visible.map { it.id }.toSet()
+        }
+    }
+
+    fun removeSelectedNow() {
+        if (bulkRemoving) return
+        val ids = activeSelection.toList()
+        if (ids.isEmpty()) return
+        bulkRemoving = true
+        scope.launch {
+            try {
+                val result = vm.api.adminRemoveStudentsBulk(ids)
+                bulkConfirm = false
+                selectedIds = result.failed.map { it.profileId }.toSet()
+                vm.toast(
+                    if (result.failed.isNotEmpty()) {
+                        "Removed ${result.removed.size} ${if (result.removed.size == 1) "student" else "students"}. ${result.failed.size} could not be removed."
+                    } else {
+                        "Removed ${result.removed.size} ${if (result.removed.size == 1) "student" else "students"}."
+                    },
+                )
+                vm.bumpDataVersion()
+            } catch (e: Throwable) {
+                bulkConfirm = false
+                vm.toast(errorMessage(e, "Could not remove the selected students."))
+            } finally {
+                bulkRemoving = false
+            }
+        }
+    }
 
     fun openMove(student: Profile) {
         moveError = null
@@ -247,6 +305,10 @@ internal fun AdminStudentsTab(
         }
     }
 
+    val selectedStudents = remember(activeSelection, students) {
+        students.filter { it.id in activeSelection }
+    }
+
     ConfirmDialog(
         open = resetTarget != null,
         title = resetTarget?.let { "Reset password for ${it.fullName}?" } ?: "Reset password?",
@@ -275,6 +337,80 @@ internal fun AdminStudentsTab(
         tone = "danger",
         loading = resetting,
     )
+
+    if (bulkConfirm) {
+        val count = activeSelection.size
+        AlertDialogStyled(
+            title = "Remove $count ${if (count == 1) "student" else "students"}?",
+            onDismiss = { if (!bulkRemoving) bulkConfirm = false },
+            description = "This permanently deletes each selected student's account, login and attendance history. This cannot be undone.",
+            content = {
+                Text(
+                    "The following ${if (count == 1) "account" else "accounts"} will no longer be able to sign in or appear in ${section.name}:",
+                    fontFamily = BodyFont,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = c.muted,
+                )
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(c.surface2, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    selectedStudents.take(12).forEach { student ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                student.fullName,
+                                fontFamily = BodyFont,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                color = c.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                student.regNo,
+                                fontFamily = MonoFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = c.muted,
+                            )
+                        }
+                    }
+                    if (count > 12) {
+                        Text(
+                            "and ${count - 12} more",
+                            fontFamily = BodyFont,
+                            fontSize = 12.sp,
+                            color = c.muted,
+                        )
+                    }
+                }
+            },
+            footer = {
+                AppButton(
+                    text = "Cancel",
+                    onClick = { if (!bulkRemoving) bulkConfirm = false },
+                    variant = ButtonVariant.GHOST,
+                    enabled = !bulkRemoving,
+                )
+                Spacer(Modifier.width(8.dp))
+                AppButton(
+                    text = "Remove $count ${if (count == 1) "student" else "students"}",
+                    onClick = { removeSelectedNow() },
+                    variant = ButtonVariant.DANGER,
+                    loading = bulkRemoving,
+                )
+            },
+        )
+    }
 
     if (addOpen) {
         AlertDialogStyled(
@@ -352,14 +488,15 @@ internal fun AdminStudentsTab(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(pendingMove.fullName, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = c.ink)
+                        Text(pendingMove.fullName, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, color = c.ink)
                         Spacer(Modifier.width(8.dp))
-                        Text(pendingMove.regNo, fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                        Text(pendingMove.regNo, fontFamily = MonoFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
                     }
                     Text(
                         "Currently in ${section.name} · Year ${section.year}",
                         fontFamily = BodyFont,
                         fontSize = 12.sp,
+                        lineHeight = 16.sp,
                         color = c.muted,
                     )
                 }
@@ -385,7 +522,8 @@ internal fun AdminStudentsTab(
                 Text(
                     "Defaults to today. Cannot be in the future.",
                     fontFamily = BodyFont,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
                     color = c.muted,
                 )
                 if (movePickerOpen) {
@@ -422,14 +560,16 @@ internal fun AdminStudentsTab(
                     "Students in ${section.name}",
                     fontFamily = DisplayFont,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 18.sp,
+                    fontSize = 20.sp,
+                    lineHeight = 26.sp,
                     color = c.ink,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     "${students.size} ${if (students.size == 1) "student" else "students"} · Year ${section.year} · ${section.department}",
                     fontFamily = BodyFont,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
                     color = c.muted,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -448,8 +588,63 @@ internal fun AdminStudentsTab(
                 )
             }
             DividerLine()
+            if (students.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = allVisibleSelected,
+                        onCheckedChange = { toggleAllVisible() },
+                        colors = checkboxColors,
+                    )
+                    Text(
+                        "Select all" +
+                            (if (visible.size != students.size) " shown" else "") +
+                            " (${visible.size})",
+                        fontFamily = BodyFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        color = c.ink2,
+                    )
+                }
+                if (activeSelection.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "${activeSelection.size} selected",
+                            fontFamily = BodyFont,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = c.muted,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        AppButton(
+                            text = "Clear",
+                            onClick = { selectedIds = emptySet() },
+                            variant = ButtonVariant.GHOST,
+                            size = ButtonSize.SM,
+                            enabled = !bulkRemoving,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        AppButton(
+                            text = "Remove selected",
+                            onClick = { bulkConfirm = true },
+                            variant = ButtonVariant.DANGER,
+                            size = ButtonSize.SM,
+                            icon = Icons.Outlined.Delete,
+                            enabled = !bulkRemoving,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                DividerLine()
+            }
             when {
-                rosterHandle.state is Async.Loading -> Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                rosterHandle.state is Async.Loading -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     repeat(4) {
                         Box(Modifier.fillMaxWidth().height(42.dp).background(c.surface2, RoundedCornerShape(8.dp)))
                     }
@@ -477,13 +672,24 @@ internal fun AdminStudentsTab(
                 )
                 else -> visible.forEachIndexed { index, student ->
                     if (index > 0) DividerLine()
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Checkbox(
+                            checked = student.id in activeSelection,
+                            onCheckedChange = { toggleSelected(student.id) },
+                            colors = checkboxColors,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Column(Modifier.weight(1f).padding(top = 4.dp, bottom = 4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 student.fullName,
                                 fontFamily = BodyFont,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
+                                fontSize = 16.sp,
+                                lineHeight = 22.sp,
                                 color = c.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -496,7 +702,7 @@ internal fun AdminStudentsTab(
                         }
                         Spacer(Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(student.regNo, fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                            Text(student.regNo, fontFamily = MonoFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
                             Spacer(Modifier.width(10.dp))
                             if (!student.contactEmail.isNullOrBlank()) {
                                 Icon(Icons.Outlined.Mail, contentDescription = null, tint = c.muted, modifier = Modifier.size(12.dp))
@@ -505,12 +711,13 @@ internal fun AdminStudentsTab(
                                     student.contactEmail ?: "",
                                     fontFamily = BodyFont,
                                     fontSize = 12.sp,
+                                    lineHeight = 16.sp,
                                     color = c.muted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             } else {
-                                Text("No email on file", fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                                Text("No email on file", fontFamily = BodyFont, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
                             }
                         }
                         Spacer(Modifier.height(10.dp))
@@ -530,6 +737,7 @@ internal fun AdminStudentsTab(
                                 icon = Icons.Outlined.ArrowForward,
                                 enabled = otherSections.isNotEmpty(),
                             )
+                        }
                         }
                     }
                 }

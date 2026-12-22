@@ -140,14 +140,14 @@ fun StudentTimetableScreen(vm: AppViewModel, state: AppUiState) {
                                         }
                                         Spacer(Modifier.width(12.dp))
                                         Column {
-                                            Text(holiday.title, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
-                                            Text(formatDate(holiday.date, "weekday"), fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
+                                            Text(holiday.title, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
+                                            Text(formatDate(holiday.date, "weekday"), fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.muted)
                                         }
                                     }
                                 }
                             }
                         }
-                        Spacer(Modifier.height(22.dp))
+                        Spacer(Modifier.height(24.dp))
                     }
 
                     // Day picker
@@ -161,10 +161,10 @@ fun StudentTimetableScreen(vm: AppViewModel, state: AppUiState) {
                             val count = byDay[day]?.size ?: 0
                             Column(
                                 modifier = Modifier
-                                    .width(72.dp)
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .width(68.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(if (active) c.accent else c.surface)
-                                    .border(1.dp, if (active) c.accent else c.line, RoundedCornerShape(16.dp))
+                                    .border(1.dp, if (active) c.accent else c.line, RoundedCornerShape(12.dp))
                                     .clickable { selectedDay = day }
                                     .padding(vertical = 10.dp, horizontal = 4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -175,7 +175,7 @@ fun StudentTimetableScreen(vm: AppViewModel, state: AppUiState) {
                                     if (day == todayDow) "Today" else if (count == 0) "Free" else "$count ${if (count == 1) "class" else "classes"}",
                                     fontFamily = BodyFont,
                                     fontWeight = FontWeight.Medium,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     color = if (active) c.accentInk.copy(alpha = 0.85f) else c.muted,
                                 )
                             }
@@ -204,7 +204,7 @@ fun StudentTimetableScreen(vm: AppViewModel, state: AppUiState) {
                         }
                     }
 
-                    Spacer(Modifier.height(26.dp))
+                    Spacer(Modifier.height(24.dp))
                     SectionTitle(title = "Whole week", subtitle = "Regular periods for Monday to Sunday.")
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         WEEKDAYS_SHORT.forEachIndexed { index, label ->
@@ -212,7 +212,7 @@ fun StudentTimetableScreen(vm: AppViewModel, state: AppUiState) {
                             val slots = byDay[day] ?: emptyList()
                             AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(label, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = c.ink)
+                                    Text(label, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
                                     if (day == todayDow) Badge("Today", tone = "accent")
                                 }
                                 Spacer(Modifier.height(6.dp))
@@ -254,7 +254,7 @@ private fun TimetableSlotRow(slot: TimetableSlot, subject: Subject?) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(subject?.name ?: "Class", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                Text(subject?.name ?: "Class", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
                 if (subject != null) Badge(subject.code, tone = "outline")
             }
             Spacer(Modifier.height(4.dp))

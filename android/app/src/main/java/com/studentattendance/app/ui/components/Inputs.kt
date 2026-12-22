@@ -46,7 +46,7 @@ fun Field(
 ) {
     val c = AppTheme.colors
     Column(modifier = modifier.fillMaxWidth()) {
-        Text(label, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = c.ink2, modifier = Modifier.padding(bottom = 6.dp))
+        Text(label, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = c.ink2, modifier = Modifier.padding(bottom = 6.dp))
         content()
         if (error != null) {
             Text(error, fontFamily = BodyFont, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = c.danger, modifier = Modifier.padding(top = 6.dp))
@@ -159,13 +159,13 @@ fun SwitchRow(
     val c = AppTheme.colors
     Row(
         modifier = modifier.fillMaxWidth().padding(vertical = 10.dp),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-            Text(label, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+            Text(label, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp, color = c.ink)
             if (description != null) {
-                Text(description, fontFamily = BodyFont, fontSize = 13.sp, lineHeight = 19.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp))
+                Text(description, fontFamily = BodyFont, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp))
             }
         }
         Switch(

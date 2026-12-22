@@ -73,6 +73,7 @@ internal fun AdminRulesTab(vm: AppViewModel, state: AppUiState) {
     var warning by remember(settings.warningThreshold) { mutableStateOf(settings.warningThreshold.toString()) }
     var excused by remember(settings.excusedCountsPresent) { mutableStateOf(settings.excusedCountsPresent) }
     var timezone by remember(settings.timezone) { mutableStateOf(settings.timezone) }
+    var timeoutEnabled by remember(settings.studentSessionTimeoutEnabled) { mutableStateOf(settings.studentSessionTimeoutEnabled) }
     var formError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
 
@@ -89,7 +90,8 @@ internal fun AdminRulesTab(vm: AppViewModel, state: AppUiState) {
     val dirty = threshold != settings.attendanceThreshold.toString() ||
         warning != settings.warningThreshold.toString() ||
         excused != settings.excusedCountsPresent ||
-        timezone != settings.timezone
+        timezone != settings.timezone ||
+        timeoutEnabled != settings.studentSessionTimeoutEnabled
 
     fun save() {
         if (saving) return
@@ -115,7 +117,7 @@ internal fun AdminRulesTab(vm: AppViewModel, state: AppUiState) {
         saving = true
         scope.launch {
             try {
-                vm.api.adminUpdateSettings(danger, warn, excused, timezone.trim())
+                vm.api.adminUpdateSettings(danger, warn, excused, timezone.trim(), timeoutEnabled)
                 vm.refreshSettings()
                 vm.bumpDataVersion()
                 vm.toast("Attendance rules updated for everyone.")
@@ -127,7 +129,7 @@ internal fun AdminRulesTab(vm: AppViewModel, state: AppUiState) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
             SectionTitle(
                 title = "Attendance rules",
@@ -176,8 +178,8 @@ internal fun AdminRulesTab(vm: AppViewModel, state: AppUiState) {
                     Text(
                         "Safe at ${warningNumber}% or above · Warning from ${dangerNumber}% to just below ${warningNumber}% · At risk below ${dangerNumber}%",
                         fontFamily = BodyFont,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
                         color = c.ink2,
                     )
                 }
@@ -193,6 +195,14 @@ internal fun AdminRulesTab(vm: AppViewModel, state: AppUiState) {
                 description = "When on, approved on-duty and medical absences count as attended in percentages, risk states and exports. When off, they count as missed.",
                 checked = excused,
                 onChange = { excused = it },
+                enabled = !saving,
+            )
+            Spacer(Modifier.height(8.dp))
+            SwitchRow(
+                label = "Student session timeout (3 minutes)",
+                description = "When on, student accounts are signed out automatically 3 minutes after signing in and see a countdown in the app. Turn off to let students stay signed in. Representatives and admins are never signed out by this timer.",
+                checked = timeoutEnabled,
+                onChange = { timeoutEnabled = it },
                 enabled = !saving,
             )
             Spacer(Modifier.height(8.dp))
@@ -231,6 +241,7 @@ internal fun AdminRulesTab(vm: AppViewModel, state: AppUiState) {
                         warning = settings.warningThreshold.toString()
                         excused = settings.excusedCountsPresent
                         timezone = settings.timezone
+                        timeoutEnabled = settings.studentSessionTimeoutEnabled
                         formError = null
                     },
                     variant = ButtonVariant.GHOST,
@@ -256,8 +267,8 @@ internal fun AdminRulesTab(vm: AppViewModel, state: AppUiState) {
                         "The exact value decides the colour: a student at ${dangerNumber ?: settings.attendanceThreshold}% is never rounded up into the safe band. " +
                         "Notifications are sent once when a student drops into a lower band (safe → warning → danger) and never repeated for the same drop; recovering resets it quietly.",
                     fontFamily = BodyFont,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
                     color = c.muted,
                 )
             }

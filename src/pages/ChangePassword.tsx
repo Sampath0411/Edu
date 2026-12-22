@@ -75,7 +75,7 @@ export default function ChangePasswordPage() {
         </div>
 
         <Card className="p-6 sm:p-7">
-          <span className="mb-3 inline-flex size-11 items-center justify-center rounded-2xl bg-accent-soft text-accent">
+          <span className="mb-3 inline-flex size-11 items-center justify-center rounded-xl bg-accent-soft text-accent">
             <ShieldCheck aria-hidden className="size-5.5" />
           </span>
           <h1 className="text-2xl">Choose your own password</h1>

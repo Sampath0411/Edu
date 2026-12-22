@@ -72,7 +72,7 @@ fun <T> SegmentedControl(
                 shape = RoundedCornerShape(8.dp),
                 color = if (active) c.surface else Color.Transparent,
                 contentColor = if (active) c.accent else c.muted,
-                shadowElevation = if (active) 1.dp else 0.dp,
+                shadowElevation = 0.dp,
                 modifier = if (fillWidth) Modifier.weight(1f) else Modifier,
             ) {
                 Row(

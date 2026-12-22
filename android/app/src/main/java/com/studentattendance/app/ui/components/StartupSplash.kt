@@ -31,9 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -106,17 +103,7 @@ fun StartupSplash(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(c.bg)
-            .drawBehind {
-                // Soft accent glow behind the mark.
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(c.accentSoft.copy(alpha = 0.65f), Color.Transparent),
-                        center = Offset(size.width / 2f, size.height * 0.38f),
-                        radius = size.width * 0.95f,
-                    ),
-                )
-            },
+            .background(c.bg),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -148,7 +135,7 @@ fun StartupSplash(modifier: Modifier = Modifier) {
                             rotationZ = badgeRot.value
                             alpha = badgeAlpha.value
                         }
-                        .clip(RoundedCornerShape(27.dp))
+                        .clip(RoundedCornerShape(24.dp))
                         .background(c.accent),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -175,16 +162,17 @@ fun StartupSplash(modifier: Modifier = Modifier) {
                     translationY = wordShift.value
                 },
             ) {
-                Text("Student", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 27.sp, color = c.ink)
-                Text(" Attendance", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 27.sp, color = c.accent)
+                Text("Student", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 30.sp, color = c.ink)
+                Text(" Attendance", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 30.sp, color = c.accent)
             }
 
             Spacer(Modifier.height(6.dp))
             Text(
                 "Know where you stand.",
                 fontFamily = BodyFont,
-                fontSize = 13.5.sp,
-                letterSpacing = 0.4.sp,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
                 color = c.muted,
                 modifier = Modifier.graphicsLayer {
                     alpha = tagAlpha.value

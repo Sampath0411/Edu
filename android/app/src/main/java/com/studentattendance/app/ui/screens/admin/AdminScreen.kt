@@ -61,6 +61,7 @@ import com.studentattendance.app.ui.components.SelectOption
 import com.studentattendance.app.ui.components.useAsync
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.loginEmail
 import com.studentattendance.app.util.todayIn
@@ -185,16 +186,18 @@ fun AdminScreen(vm: AppViewModel, state: AppUiState) {
                         SegmentOption("students", "Students"),
                         SegmentOption("import", "Import"),
                         SegmentOption("reps", "Reps"),
+                        SegmentOption("notices", "Notices"),
                         SegmentOption("rules", "Rules"),
                     ),
                 )
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(24.dp))
 
                 key(activeSection.id) {
                     when (tab) {
                         "import" -> AdminImportTab(vm, state, activeSection, context, ::handleIssued)
                         "reps" -> AdminRepsTab(vm, state, activeSection, ::handleIssued)
+                        "notices" -> AdminNoticesTab(vm, state, activeSection, sections)
                         "rules" -> AdminRulesTab(vm, state)
                         else -> AdminStudentsTab(vm, state, activeSection, sections, ::handleIssued)
                     }
@@ -321,9 +324,10 @@ fun AdminScreen(vm: AppViewModel, state: AppUiState) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     row.regNo,
-                                    fontFamily = BodyFont,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
+                                    fontFamily = MonoFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
                                     color = c.ink,
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -331,6 +335,7 @@ fun AdminScreen(vm: AppViewModel, state: AppUiState) {
                                     row.fullName,
                                     fontFamily = BodyFont,
                                     fontSize = 14.sp,
+                                    lineHeight = 20.sp,
                                     color = c.ink2,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -341,9 +346,10 @@ fun AdminScreen(vm: AppViewModel, state: AppUiState) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     row.tempPassword,
-                                    fontFamily = BodyFont,
-                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = MonoFont,
+                                    fontWeight = FontWeight.Medium,
                                     fontSize = 14.sp,
+                                    lineHeight = 20.sp,
                                     color = c.ink,
                                     modifier = Modifier
                                         .background(c.surface2, RoundedCornerShape(8.dp))
@@ -355,8 +361,10 @@ fun AdminScreen(vm: AppViewModel, state: AppUiState) {
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 loginEmail(row.regNo),
-                                fontFamily = BodyFont,
+                                fontFamily = MonoFont,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = 12.sp,
+                                lineHeight = 16.sp,
                                 color = c.muted,
                             )
                         }

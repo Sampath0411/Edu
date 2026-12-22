@@ -206,7 +206,7 @@ internal fun SectionTimetableTab(vm: AppViewModel, state: AppUiState, sectionId:
         return
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         Notice(
             "Changes apply to your section's timetable right away. Past attendance records stay exactly as they are.",
             tone = "accent",
@@ -252,7 +252,7 @@ internal fun SectionTimetableTab(vm: AppViewModel, state: AppUiState, sectionId:
                     subjects.forEachIndexed { index, subject ->
                         if (index > 0) DividerLine()
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
@@ -261,7 +261,8 @@ internal fun SectionTimetableTab(vm: AppViewModel, state: AppUiState, sectionId:
                                         subject.name,
                                         fontFamily = BodyFont,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp,
+                                        fontSize = 16.sp,
+                                        lineHeight = 22.sp,
                                         color = c.ink,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -278,7 +279,8 @@ internal fun SectionTimetableTab(vm: AppViewModel, state: AppUiState, sectionId:
                                 Text(
                                     subject.facultyName ?: "No faculty added",
                                     fontFamily = BodyFont,
-                                    fontSize = 13.sp,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
                                     color = c.muted,
                                 )
                             }
@@ -355,11 +357,12 @@ internal fun SectionTimetableTab(vm: AppViewModel, state: AppUiState, sectionId:
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column {
-                                        Text(dayName, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = c.ink)
+                                        Text(dayName, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
                                         Text(
                                             "${daySlots.size} ${if (daySlots.size == 1) "class" else "classes"}",
                                             fontFamily = BodyFont,
                                             fontSize = 12.sp,
+                                            lineHeight = 16.sp,
                                             color = c.muted,
                                         )
                                     }
@@ -376,22 +379,22 @@ internal fun SectionTimetableTab(vm: AppViewModel, state: AppUiState, sectionId:
                                     if (index > 0) DividerLine()
                                     val subject = subjectMap[slot.subjectId]
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Column(
                                             modifier = Modifier
-                                                .width(52.dp)
+                                                .width(56.dp)
                                                 .background(c.surface2, RoundedCornerShape(12.dp))
                                                 .padding(vertical = 6.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                         ) {
                                             Text(
-                                                "PERIOD",
+                                                "Period",
                                                 fontFamily = BodyFont,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 9.sp,
-                                                letterSpacing = 0.6.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.sp,
+                                                lineHeight = 14.sp,
                                                 color = c.muted,
                                             )
                                             Text(
@@ -399,17 +402,19 @@ internal fun SectionTimetableTab(vm: AppViewModel, state: AppUiState, sectionId:
                                                 fontFamily = DisplayFont,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 18.sp,
+                                                lineHeight = 20.sp,
                                                 color = c.ink,
                                             )
                                         }
-                                        Spacer(Modifier.width(10.dp))
+                                        Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text(
                                                     subject?.name ?: "Class",
                                                     fontFamily = BodyFont,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 15.sp,
+                                                    fontSize = 16.sp,
+                                                    lineHeight = 22.sp,
                                                     color = c.ink,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
@@ -428,18 +433,19 @@ internal fun SectionTimetableTab(vm: AppViewModel, state: AppUiState, sectionId:
                                                     formatTimeRange(slot.startTime, slot.endTime),
                                                     fontFamily = BodyFont,
                                                     fontSize = 12.sp,
+                                                    lineHeight = 16.sp,
                                                     color = c.muted,
                                                 )
                                                 if (!slot.room.isNullOrBlank()) {
                                                     Spacer(Modifier.width(10.dp))
                                                     Icon(Icons.Outlined.Place, contentDescription = null, tint = c.muted, modifier = Modifier.size(13.dp))
                                                     Spacer(Modifier.width(2.dp))
-                                                    Text(slot.room ?: "", fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                                                    Text(slot.room ?: "", fontFamily = BodyFont, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
                                                 }
                                             }
                                             if (!subject?.facultyName.isNullOrBlank()) {
                                                 Spacer(Modifier.height(2.dp))
-                                                Text(subject?.facultyName ?: "", fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                                                Text(subject?.facultyName ?: "", fontFamily = BodyFont, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
                                             }
                                         }
                                         AppButton(

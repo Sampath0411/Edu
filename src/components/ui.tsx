@@ -21,17 +21,17 @@ type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'soft';
 type ButtonSize = 'sm' | 'md' | 'lg';
 
 const buttonVariants: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-accent-ink hover:bg-accent-hover border border-transparent shadow-soft',
-  secondary: 'bg-surface text-ink border border-line-strong hover:border-accent hover:text-accent',
+  primary: 'bg-accent text-accent-ink hover:bg-accent-hover border border-transparent',
+  secondary: 'bg-surface text-ink border border-line hover:border-accent hover:text-accent',
   ghost: 'bg-transparent text-ink-2 border border-transparent hover:bg-surface-2 hover:text-ink',
-  danger: 'bg-danger text-white border border-transparent hover:brightness-95 dark:text-[#2a0c08]',
+  danger: 'bg-danger text-white border border-transparent hover:brightness-95 dark:text-[#4a0002]',
   soft: 'bg-accent-soft text-accent border border-transparent hover:brightness-95 dark:hover:brightness-110',
 };
 
 const buttonSizes: Record<ButtonSize, string> = {
   sm: 'min-h-9 px-3 py-1.5 text-sm rounded-lg gap-1.5',
-  md: 'min-h-11 px-4 py-2.5 text-[0.9375rem] rounded-xl gap-2',
-  lg: 'min-h-13 px-5 py-3 text-base rounded-xl gap-2',
+  md: 'min-h-11 px-4 py-2.5 text-sm rounded-xl gap-2',
+  lg: 'min-h-12 px-5 py-3 text-base rounded-xl gap-2',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -52,7 +52,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       className={cx(
-        'inline-flex select-none items-center justify-center font-semibold transition-[background-color,border-color,color,transform,filter] duration-150 active:scale-[0.985] disabled:pointer-events-none disabled:opacity-55',
+        'inline-flex select-none items-center justify-center font-semibold transition-[background-color,border-color,color] duration-100 active:scale-[0.985] disabled:pointer-events-none disabled:opacity-55',
         buttonVariants[variant],
         buttonSizes[size],
         fullWidth && 'w-full',
@@ -75,7 +75,7 @@ export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTM
         aria-label={label}
         title={label}
         className={cx(
-          'inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-ink-2 transition-colors hover:border-accent hover:text-accent disabled:opacity-50',
+          'inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-transparent bg-transparent text-ink-2 transition-colors duration-100 hover:bg-surface-2 hover:text-ink disabled:opacity-50',
           className,
         )}
         {...rest}
@@ -94,9 +94,9 @@ export function Card({ className, children, as: As = 'div' }: { className?: stri
 
 export function SectionTitle({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div className="mb-3 flex items-end justify-between gap-3">
+    <div className="mb-3 flex items-baseline justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="text-lg font-semibold sm:text-xl">{title}</h2>
+        <h2 className="text-xl leading-[1.3] font-semibold">{title}</h2>
         {subtitle ? <p className="mt-0.5 text-sm text-muted">{subtitle}</p> : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
@@ -119,7 +119,7 @@ const toneClasses: Record<Tone, string> = {
 
 export function Badge({ tone = 'neutral', children, className, dot = false }: { tone?: Tone; children: ReactNode; className?: string; dot?: boolean }) {
   return (
-    <span className={cx('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap', toneClasses[tone], className)}>
+    <span className={cx('inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs leading-4 font-semibold whitespace-nowrap', toneClasses[tone], className)}>
       {dot ? <span aria-hidden className="size-1.5 rounded-full bg-current" /> : null}
       {children}
     </span>
@@ -164,10 +164,10 @@ export function RiskPill({ state, percent, showLabel = true, size = 'md' }: { st
   return (
     <span
       className={cx(
-        'tnum inline-flex items-center gap-1.5 rounded-full font-bold whitespace-nowrap',
+        'tnum inline-flex items-center gap-1.5 rounded-md font-semibold whitespace-nowrap',
         riskSoftClass(state),
         riskTextClass(state),
-        size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-3 py-1 text-sm',
+        size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-sm',
       )}
     >
       <span aria-hidden className="size-1.5 rounded-full bg-current" />
@@ -320,6 +320,7 @@ export function SegmentedControl<T extends string>({
 }) {
   return (
     <div role="group" aria-label={label} className="inline-flex rounded-xl border border-line bg-surface-2 p-1">
+
       {options.map((option) => {
         const active = option.value === value;
         const Icon = option.icon;
@@ -332,7 +333,7 @@ export function SegmentedControl<T extends string>({
             className={cx(
               'inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition-colors',
               size === 'sm' ? 'min-h-8 px-2.5 text-xs' : 'min-h-10 px-3.5 text-sm',
-              active ? 'bg-surface text-accent shadow-soft' : 'text-muted hover:text-ink',
+              active ? 'bg-surface text-accent' : 'text-muted hover:text-ink',
             )}
           >
             {Icon ? <Icon aria-hidden className="size-4" /> : null}
@@ -440,7 +441,7 @@ export function Logo({
 }) {
   return (
     <span className={cx('inline-flex items-center gap-2.5', className)}>
-      <span aria-hidden className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-ink shadow-soft">
+      <span aria-hidden className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-ink">
         <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5 12.5l4.2 4.2L19 6.8" />
         </svg>

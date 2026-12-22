@@ -486,6 +486,48 @@ try {
   ok('admin updates rules', settings.attendance_threshold === 75 && settings.excused_counts_present === false);
   await rpc('admin_update_settings', [75, 80, true, 'Asia/Kolkata']);
 
+  const timeoutOff = await rpc('admin_update_settings', [75, 80, true, 'Asia/Kolkata', false]);
+  ok('admin can disable the student session timeout', timeoutOff.student_session_timeout_enabled === false);
+  await become('authenticated', ID.s1);
+  const timeoutSetting = await one(`select value from public.settings where key = 'student_session_timeout_enabled'`);
+  ok('student can read the session timeout setting', timeoutSetting.value === false, JSON.stringify(timeoutSetting));
+  await become('authenticated', ID.crA);
+  await deny(`select public.admin_update_settings(75, 80, true, 'Asia/Kolkata', true)`, [], /only the admin/i, 'CR cannot change rules or the timeout');
+  await become('authenticated', ID.admin);
+  const timeoutOn = await rpc('admin_update_settings', [75, 80, true, 'Asia/Kolkata', true]);
+  ok('admin can enable the student session timeout', timeoutOn.student_session_timeout_enabled === true);
+
+  await become('authenticated', ID.s1);
+  await deny(`select public.admin_send_notice('Hello', 'Student notice')`, [], /only the admin/i, 'student cannot send admin notices');
+  await become('authenticated', ID.crA);
+  await deny(`select public.admin_send_notice('Hello', 'Rep notice')`, [], /only the admin/i, 'CR cannot send admin notices');
+  await become('authenticated', ID.admin);
+  await deny(`select public.admin_send_notice('Hi', 'Too short title')`, [], /3-120/i, 'admin notice title length is validated');
+  await deny(`select public.admin_send_notice('Hello', 'Hi')`, [], /3-1000/i, 'admin notice body length is validated');
+  const adminNotice = await rpc('admin_send_notice', ['Exam schedule', 'Mid exams start Monday.', ID.sectionA]);
+  ok('admin notice fans out to the chosen section students', adminNotice.recipients === 1 && adminNotice.section_id === ID.sectionA, JSON.stringify(adminNotice));
+  await asPostgres();
+  const adminNoticeRows = await q(`select profile_id, type, title, body, link, data from public.notifications where data ->> 'notice_id' = $1`, [adminNotice.notice_id]);
+  ok('admin notice is stored as a section notification', adminNoticeRows.length === 1 && adminNoticeRows[0].profile_id === ID.s1 && adminNoticeRows[0].type === 'general' && adminNoticeRows[0].link === '/notifications', JSON.stringify(adminNoticeRows));
+  ok('admin notice metadata identifies it as an admin notice', adminNoticeRows[0].data.kind === 'admin_notice' && adminNoticeRows[0].data.section_id === ID.sectionA);
+
+  await become('authenticated', ID.admin);
+  const globalNotice = await rpc('admin_send_notice', ['College closed', 'Campus is closed on Friday.']);
+  ok('admin notice without a section reaches every student', globalNotice.recipients === 3 && globalNotice.section_id === null, JSON.stringify(globalNotice));
+  await asPostgres();
+  const globalNoticeRows = await q(
+    `select p.role from public.notifications n join public.profiles p on p.id = n.profile_id where n.data ->> 'notice_id' = $1`,
+    [globalNotice.notice_id],
+  );
+  ok('admin notice fan-out excludes representatives and admins', globalNoticeRows.length === 3 && globalNoticeRows.every((r) => r.role === 'student'), JSON.stringify(globalNoticeRows));
+
+  await become('authenticated', ID.s1);
+  const studentAdminNotices = await q(`select id from public.admin_notices`);
+  ok('students cannot read the admin notice table directly', studentAdminNotices.length === 0);
+  await become('authenticated', ID.admin);
+  const adminNoticeList = await q(`select id from public.admin_notices`);
+  ok('admin can read the admin notice history', adminNoticeList.length === 2);
+
   // --- CR/LR student management: register range and moves --------------------
   await asPostgres();
   const rangeChecks = await q(

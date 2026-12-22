@@ -94,7 +94,7 @@ fun BootLoading() {
 fun NoSectionNotice(text: String) {
     val c = AppTheme.colors
     AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 0.dp) {
-        Box(Modifier.padding(20.dp)) {
+        Box(Modifier.padding(16.dp)) {
             Notice(text, tone = "warning")
         }
     }
@@ -160,10 +160,10 @@ fun StatusPill(status: String, mutedText: String? = null) {
 fun StatBlock(label: String, value: String, hint: String? = null, valueColor: Color? = null, modifier: Modifier = Modifier) {
     val c = AppTheme.colors
     Column(modifier = modifier) {
-        Text(label.uppercase(), fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.2.sp, color = c.muted)
-        Text(value, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 36.sp, color = valueColor ?: c.ink, modifier = Modifier.padding(top = 4.dp))
+        Text(label, fontFamily = BodyFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
+        Text(value, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 30.sp, color = valueColor ?: c.ink, modifier = Modifier.padding(top = 2.dp))
         if (hint != null) {
-            Text(hint, fontFamily = BodyFont, fontSize = 12.sp, color = c.muted, modifier = Modifier.padding(top = 6.dp))
+            Text(hint, fontFamily = BodyFont, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -250,7 +250,7 @@ fun rememberOnline(): Boolean {
 @Composable
 fun InlineNote(text: String, modifier: Modifier = Modifier) {
     val c = AppTheme.colors
-    Text(text, fontFamily = BodyFont, fontSize = 13.sp, lineHeight = 19.sp, color = c.muted, modifier = modifier)
+    Text(text, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.muted, modifier = modifier)
 }
 
 @Composable

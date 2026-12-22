@@ -363,36 +363,36 @@ export default function ReportsPage() {
         <>
           {/* Summary */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Card className="p-4 sm:p-5">
-              <p className="text-xs font-bold tracking-[0.12em] text-muted uppercase">Section average</p>
-              <p className={cx('tnum mt-1 font-display text-4xl leading-none font-bold', riskTextClass(totals.overallState))}>
+            <Card className="p-3.5">
+              <p className="text-xs leading-4 font-semibold text-muted">Section average</p>
+              <p className={cx('tnum mt-1 font-display text-2xl leading-[30px] font-bold', riskTextClass(totals.overallState))}>
                 {formatPercent(totals.percent)}
               </p>
               <div className="mt-2">
                 <RiskPill state={totals.overallState} percent={totals.percent} size="sm" />
               </div>
             </Card>
-            <Card className="p-4 sm:p-5">
-              <p className="text-xs font-bold tracking-[0.12em] text-muted uppercase">Classes held</p>
-              <p className="tnum mt-1 font-display text-4xl leading-none font-bold text-ink">{totals.heldClasses}</p>
-              <p className="mt-2 text-xs text-muted">across {report.subjects.length} subjects</p>
+            <Card className="p-3.5">
+              <p className="text-xs leading-4 font-semibold text-muted">Classes held</p>
+              <p className="tnum mt-1 font-display text-2xl leading-[30px] font-bold text-ink">{totals.heldClasses}</p>
+              <p className="mt-1.5 text-xs text-muted">across {report.subjects.length} subjects</p>
             </Card>
-            <Card className="p-4 sm:p-5">
-              <p className="text-xs font-bold tracking-[0.12em] text-muted uppercase">Students</p>
-              <p className="tnum mt-1 font-display text-4xl leading-none font-bold text-ink">{report.students.length}</p>
-              <p className="mt-2 text-xs text-muted">{totals.attended} of {totals.total} marks counted</p>
+            <Card className="p-3.5">
+              <p className="text-xs leading-4 font-semibold text-muted">Students</p>
+              <p className="tnum mt-1 font-display text-2xl leading-[30px] font-bold text-ink">{report.students.length}</p>
+              <p className="mt-1.5 text-xs text-muted">{totals.attended} of {totals.total} marks counted</p>
             </Card>
-            <Card className="p-4 sm:p-5">
-              <p className="text-xs font-bold tracking-[0.12em] text-muted uppercase">Below {report.warning_threshold}%</p>
+            <Card className="p-3.5">
+              <p className="text-xs leading-4 font-semibold text-muted">Below {report.warning_threshold}%</p>
               <p
                 className={cx(
-                  'tnum mt-1 font-display text-4xl leading-none font-bold',
+                  'tnum mt-1 font-display text-2xl leading-[30px] font-bold',
                   totals.atRisk + totals.onWatch > 0 ? 'text-danger' : 'text-safe',
                 )}
               >
                 {totals.atRisk + totals.onWatch}
               </p>
-              <p className="mt-2 text-xs text-muted">
+              <p className="mt-1.5 text-xs text-muted">
                 {totals.atRisk} at risk (&lt;{report.threshold}%) · {totals.onWatch} on warning
               </p>
             </Card>
@@ -507,7 +507,7 @@ export default function ReportsPage() {
                       <tr className="border-b border-line bg-bg-tint/50">
                         <th
                           scope="col"
-                          className="sticky left-0 z-10 bg-bg-tint px-4 py-3 text-left text-xs font-bold tracking-wide text-muted uppercase"
+                          className="sticky left-0 z-10 bg-bg-tint px-4 py-3 text-left text-xs font-semibold text-muted"
                         >
                           Student
                         </th>

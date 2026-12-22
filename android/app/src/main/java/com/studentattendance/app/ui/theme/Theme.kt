@@ -15,7 +15,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -49,57 +48,56 @@ data class AppColors(
 )
 
 val LightColors = AppColors(
-    bg = Color(0xFFF5F1E8),
-    bgTint = Color(0xFFEDE7D9),
-    surface = Color(0xFFFFFDF8),
-    surface2 = Color(0xFFEBE5D8),
-    line = Color(0xFFD8D0BF),
-    lineStrong = Color(0xFFB8AE9A),
-    ink = Color(0xFF17211F),
-    ink2 = Color(0xFF33403D),
-    muted = Color(0xFF5A6663),
-    accent = Color(0xFF0E7268),
-    accentHover = Color(0xFF0A5F57),
-    accentInk = Color(0xFFFFFFFF),
-    accentSoft = Color(0xFFCFE8E3),
-    safe = Color(0xFF1A7448),
-    safeSoft = Color(0xFFD5EEDE),
-    warning = Color(0xFF8F5205),
-    warningSoft = Color(0xFFF8E5BF),
-    danger = Color(0xFFA8241A),
-    dangerSoft = Color(0xFFF8D9D4),
-    neutral = Color(0xFF5A6663),
-    neutralSoft = Color(0xFFE6E1D5),
+    bg = Color(0xFFFEF9F1),
+    bgTint = Color(0xFFF3EDE3),
+    surface = Color(0xFFFFFFFF),
+    surface2 = Color(0xFFF3EDE3),
+    line = Color(0xFFCBC6BA),
+    lineStrong = Color(0xFF7E7A70),
+    ink = Color(0xFF35322A),
+    ink2 = Color(0xFF4C483F),
+    muted = Color(0xFF625F55),
+    accent = Color(0xFF1C6A66),
+    accentHover = Color(0xFF155450),
+    accentInk = Color(0xFFE1FFFC),
+    accentSoft = Color(0xFFA8F0EA),
+    safe = Color(0xFF006D30),
+    safeSoft = Color(0xFFC5F5CE),
+    warning = Color(0xFF9B4500),
+    warningSoft = Color(0xFFFFDBCA),
+    danger = Color(0xFFBA1D1D),
+    dangerSoft = Color(0xFFFFDAD6),
+    neutral = Color(0xFF625F55),
+    neutralSoft = Color(0xFFE8E2D5),
     onDanger = Color(0xFFFFFFFF),
     isDark = false,
 )
 
 val DarkColors = AppColors(
-    bg = Color(0xFF0E1413),
-    bgTint = Color(0xFF121A19),
-    surface = Color(0xFF16201E),
-    surface2 = Color(0xFF1E2A28),
-    line = Color(0xFF2B3936),
-    lineStrong = Color(0xFF3F5050),
-    ink = Color(0xFFEEF1EA),
-    ink2 = Color(0xFFCFD7D2),
-    muted = Color(0xFF9EAEAA),
-    accent = Color(0xFF4CC4B4),
-    accentHover = Color(0xFF6DD3C5),
-    accentInk = Color(0xFF062220),
-    accentSoft = Color(0xFF123A36),
-    safe = Color(0xFF6FD49D),
-    safeSoft = Color(0xFF133424),
-    warning = Color(0xFFF2B755),
-    warningSoft = Color(0xFF3A2A0F),
-    danger = Color(0xFFFF9182),
-    dangerSoft = Color(0xFF421C17),
-    neutral = Color(0xFF9EAEAA),
-    neutralSoft = Color(0xFF22302D),
-    onDanger = Color(0xFF2A0C08),
+    bg = Color(0xFF0F0E0A),
+    bgTint = Color(0xFF15130E),
+    surface = Color(0xFF1B1A13),
+    surface2 = Color(0xFF28261E),
+    line = Color(0xFF4B483F),
+    lineStrong = Color(0xFF79756B),
+    ink = Color(0xFFEBE5D8),
+    ink2 = Color(0xFFC9C3B6),
+    muted = Color(0xFFAFAB9F),
+    accent = Color(0xFF9BD0CC),
+    accentHover = Color(0xFFB8EDE9),
+    accentInk = Color(0xFF0D4845),
+    accentSoft = Color(0xFF255B58),
+    safe = Color(0xFF79DB8D),
+    safeSoft = Color(0xFF005323),
+    warning = Color(0xFFFFB68E),
+    warningSoft = Color(0xFF763300),
+    danger = Color(0xFFFF7164),
+    dangerSoft = Color(0xFF7A1215),
+    neutral = Color(0xFFAFAB9F),
+    neutralSoft = Color(0xFF28261E),
+    onDanger = Color(0xFF2A0503),
     isDark = true,
 )
-
 val LocalAppColors = staticCompositionLocalOf { LightColors }
 
 object AppTheme {
@@ -108,36 +106,37 @@ object AppTheme {
 }
 
 val DisplayFont = FontFamily(
-    Font(R.font.bricolage_400, FontWeight.W400),
-    Font(R.font.bricolage_500, FontWeight.W500),
-    Font(R.font.bricolage_600, FontWeight.W600),
-    Font(R.font.bricolage_700, FontWeight.W700),
-    Font(R.font.bricolage_800, FontWeight.W800),
+    Font(R.font.red_hat_display_semibold, FontWeight.W600),
+    Font(R.font.red_hat_display_bold, FontWeight.W700),
 )
 
 val BodyFont = FontFamily(
-    Font(R.font.atkinson_400, FontWeight.W400),
-    Font(R.font.atkinson_500, FontWeight.W500),
-    Font(R.font.atkinson_600, FontWeight.W600),
-    Font(R.font.atkinson_700, FontWeight.W700),
-    Font(R.font.atkinson_italic, FontWeight.W400, FontStyle.Italic),
+    Font(R.font.commissioner_regular, FontWeight.W400),
+    Font(R.font.commissioner_medium, FontWeight.W500),
+    Font(R.font.commissioner_semibold, FontWeight.W600),
+    Font(R.font.commissioner_semibold, FontWeight.W700),
+)
+
+val MonoFont = FontFamily(
+    Font(R.font.red_hat_mono_medium, FontWeight.W500),
+    Font(R.font.red_hat_mono_medium, FontWeight.W600),
 )
 
 private val AppTypography = Typography(
-    displayLarge = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W700, fontSize = 48.sp, lineHeight = 48.sp, letterSpacing = (-1.2).sp),
-    displayMedium = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W700, fontSize = 38.sp, lineHeight = 40.sp, letterSpacing = (-0.8).sp),
-    headlineLarge = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W600, fontSize = 30.sp, lineHeight = 34.sp, letterSpacing = (-0.5).sp),
-    headlineMedium = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W600, fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = (-0.4).sp),
-    headlineSmall = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W600, fontSize = 22.sp, lineHeight = 26.sp, letterSpacing = (-0.3).sp),
-    titleLarge = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W600, fontSize = 20.sp, lineHeight = 25.sp),
-    titleMedium = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W600, fontSize = 17.sp, lineHeight = 22.sp),
-    titleSmall = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W600, fontSize = 15.sp, lineHeight = 20.sp),
-    bodyLarge = TextStyle(fontFamily = BodyFont, fontWeight = FontWeight.W400, fontSize = 17.sp, lineHeight = 26.sp),
-    bodyMedium = TextStyle(fontFamily = BodyFont, fontWeight = FontWeight.W400, fontSize = 15.sp, lineHeight = 23.sp),
-    bodySmall = TextStyle(fontFamily = BodyFont, fontWeight = FontWeight.W400, fontSize = 13.sp, lineHeight = 19.sp),
-    labelLarge = TextStyle(fontFamily = BodyFont, fontWeight = FontWeight.W600, fontSize = 15.sp, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontFamily = BodyFont, fontWeight = FontWeight.W600, fontSize = 13.sp, lineHeight = 18.sp),
-    labelSmall = TextStyle(fontFamily = BodyFont, fontWeight = FontWeight.W600, fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 0.6.sp),
+    displayLarge = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W700, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.5).sp),
+    displayMedium = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W700, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.35).sp),
+    headlineLarge = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W700, fontSize = 24.sp, lineHeight = 30.sp, letterSpacing = (-0.25).sp),
+    headlineMedium = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W600, fontSize = 20.sp, lineHeight = 26.sp),
+    headlineSmall = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W600, fontSize = 18.sp, lineHeight = 24.sp),
+    titleLarge = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W600, fontSize = 20.sp, lineHeight = 26.sp),
+    titleMedium = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W600, fontSize = 16.sp, lineHeight = 22.sp),
+    titleSmall = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.W600, fontSize = 14.sp, lineHeight = 20.sp),
+    bodyLarge = TextStyle(fontFamily = BodyFont, fontWeight = FontWeight.W400, fontSize = 16.sp, lineHeight = 24.sp),
+    bodyMedium = TextStyle(fontFamily = BodyFont, fontWeight = FontWeight.W400, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = BodyFont, fontWeight = FontWeight.W400, fontSize = 12.sp, lineHeight = 16.sp),
+    labelLarge = TextStyle(fontFamily = BodyFont, fontWeight = FontWeight.W600, fontSize = 14.sp, lineHeight = 20.sp),
+    labelMedium = TextStyle(fontFamily = BodyFont, fontWeight = FontWeight.W600, fontSize = 12.sp, lineHeight = 16.sp),
+    labelSmall = TextStyle(fontFamily = BodyFont, fontWeight = FontWeight.W500, fontSize = 11.sp, lineHeight = 15.sp),
 )
 
 @Composable

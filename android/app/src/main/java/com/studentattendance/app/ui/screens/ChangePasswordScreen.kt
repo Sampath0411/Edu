@@ -120,8 +120,8 @@ fun ChangePasswordScreen(vm: AppViewModel, state: AppUiState) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
-                .padding(horizontal = 18.dp)
-                .padding(top = 12.dp, bottom = 28.dp),
+                .padding(horizontal = 16.dp)
+                .padding(top = 12.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(
@@ -143,23 +143,23 @@ fun ChangePasswordScreen(vm: AppViewModel, state: AppUiState) {
             Logo()
             Spacer(Modifier.height(22.dp))
 
-            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 22.dp) {
+            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                 Box(
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(c.accentSoft),
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(c.accentSoft),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Outlined.Shield, contentDescription = null, tint = c.accent, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Choose your own password", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 25.sp, color = c.ink)
+                Text("Choose your own password", fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 30.sp, color = c.ink)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "$greeting signed in with a temporary password" +
                         (profile?.regNo?.takeIf { it.isNotBlank() }?.let { " for $it" } ?: "") +
                         ". Set a password only you know to continue.",
                     fontFamily = BodyFont,
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
                     color = c.muted,
                 )
                 Spacer(Modifier.height(18.dp))

@@ -3,7 +3,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
-import { ApiError, getMyAttendance, getSectionOverview, getSectionReport, getSuspiciousActivity } from '../lib/api';
+import { ApiError, fetchAdminNotices, getMyAttendance, getSectionOverview, getSectionReport, getSuspiciousActivity } from '../lib/api';
 import { STATIC_QUERY_STALE_TIME_MS } from '../lib/sync';
 import type {
   AttendanceStatus,
@@ -33,6 +33,7 @@ export const queryKeys = {
   subjects: (sectionId: string | null | undefined) => ['subjects', sectionId] as const,
   timetable: (sectionId: string | null | undefined) => ['timetable', sectionId] as const,
   notices: (sectionId: string | null | undefined) => ['notices', sectionId] as const,
+  adminNotices: ['admin-notices'] as const,
   holidays: ['holidays'] as const,
   sessions: (sectionId: string | null | undefined, from: string, to: string) => ['sessions', sectionId, from, to] as const,
   records: (sectionId: string | null | undefined, from: string, to: string) => ['records', sectionId, from, to] as const,
@@ -69,12 +70,14 @@ export interface HistorySession {
   attendance_records: HistoryRecord[];
 }
 
-/** Held/cancelled classes across every section the student has been enrolled in. */
-export function useMyHistory() {
+/** Held/cancelled classes across every section the student has been enrolled in.
+ *  Passing the signed-in profile id keeps a CR/LR's own record separate from
+ *  the other students' records they are allowed to see for their section. */
+export function useMyHistory(profileId?: string | null) {
   return useQuery({
     queryKey: queryKeys.myHistory,
     queryFn: async () => {
-      const { data, error } = await supabase
+      let query = supabase
         .from('class_sessions')
         .select(
           'id, date, period_no, start_time, end_time, room, status, subject_id, section_id, subjects!class_sessions_subject_id_section_id_fkey(name, code), attendance_records(id, status, updated_at)',
@@ -82,6 +85,8 @@ export function useMyHistory() {
         .order('date', { ascending: false })
         .order('period_no', { ascending: false })
         .limit(240);
+      if (profileId) query = query.eq('attendance_records.student_id', profileId);
+      const { data, error } = await query;
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as unknown as HistorySession[];
     },
@@ -108,18 +113,20 @@ export interface StudentDisputeRow {
   } | null;
 }
 
-export function useMyDisputes(enabled: boolean) {
+export function useMyDisputes(enabled: boolean, studentId?: string | null) {
   return useQuery({
     queryKey: queryKeys.disputes('mine'),
     enabled,
     queryFn: async () => {
-      const { data, error } = await supabase
+      let query = supabase
         .from('disputes')
         .select(
           'id, record_id, student_id, message, status, resolved_at, created_at, attendance_records!disputes_record_id_fkey(id, class_sessions!attendance_records_session_id_fkey(id, date, period_no, subject_id, subjects!class_sessions_subject_id_section_id_fkey(name, code)))',
         )
         .order('created_at', { ascending: false })
         .limit(60);
+      if (studentId) query = query.eq('student_id', studentId);
+      const { data, error } = await query;
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as unknown as StudentDisputeRow[];
     },
@@ -276,6 +283,14 @@ export function useSectionNotices(sectionId: string | null | undefined, enabled 
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as SectionNotice[];
     },
+  });
+}
+
+export function useAdminNotices(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.adminNotices,
+    enabled,
+    queryFn: fetchAdminNotices,
   });
 }
 

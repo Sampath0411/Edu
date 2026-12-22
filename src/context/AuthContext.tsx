@@ -89,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settingsReady, setSettingsReady] = useState(false);
   const [booting, setBooting] = useState(() => isSupabaseConfigured);
   const [signingIn, setSigningIn] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -138,16 +139,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         setProfileError(null);
         const typed = data as Profile;
-        if (typed.role === 'student') {
-          let deadline = readSessionDeadline(userId);
-          if (deadline === null) {
-            deadline = Date.now() + STUDENT_SESSION_MS;
-            writeSessionDeadline(userId, deadline);
-          }
-          setSessionDeadline(deadline);
-        } else {
-          setSessionDeadline(null);
-        }
         setProfile(typed);
         return typed;
       } catch {
@@ -167,11 +158,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshSettings = useCallback(async () => {
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured) {
+      setSettingsReady(true);
+      return;
+    }
     try {
       setSettings(await fetchSettings());
     } catch {
       // Keep last known settings; defaults are safe.
+    } finally {
+      setSettingsReady(true);
     }
   }, []);
 
@@ -295,6 +291,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sub.subscription.unsubscribe();
     };
   }, [clearSessionState, ensureClaimed, handleSessionReplaced, loadProfile, refreshSettings]);
+
+  // Keep the admin-controlled student timeout in step across open tabs. Polling
+  // is light (settings is a small table) and refreshes immediately on focus.
+  useEffect(() => {
+    if (!session?.user || !profile) return;
+    const refresh = () => void refreshSettings();
+    const interval = window.setInterval(refresh, 15_000);
+    window.addEventListener('focus', refresh);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [session?.user, profile, refreshSettings]);
+
+  // Students get a 3-minute deadline only while the admin toggle is on. The
+  // deadline is persisted per account so a reload cannot extend it; turning
+  // the toggle off clears it, and turning it back on starts a fresh 3 minutes.
+  useEffect(() => {
+    let cancelled = false;
+    const apply = () => {
+      if (cancelled) return;
+      if (!profile || !session?.user || profile.id !== session.user.id || !settingsReady) {
+        setSessionDeadline(null);
+        return;
+      }
+      if (profile.role !== 'student') {
+        setSessionDeadline(null);
+        return;
+      }
+      if (!settings.student_session_timeout_enabled) {
+        clearSessionDeadline(profile.id);
+        setSessionDeadline(null);
+        return;
+      }
+      let deadline = readSessionDeadline(profile.id);
+      if (deadline === null) {
+        deadline = Date.now() + STUDENT_SESSION_MS;
+        writeSessionDeadline(profile.id, deadline);
+      }
+      setSessionDeadline(deadline);
+    };
+    // Apply asynchronously so the effect never triggers a synchronous
+    // cascading render while still reconciling the persisted deadline.
+    const timer = window.setTimeout(apply, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [profile, session?.user, settingsReady, settings.student_session_timeout_enabled]);
 
   // Once signed in with a usable profile: re-attach push to this account and
   // (once per browser session) send the hashed device signal.
@@ -604,7 +654,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithPasskey,
       signInWithQuickLogin,
       changePassword,
-      sessionDeadline: profile?.role === 'student' ? sessionDeadline : null,
+      sessionDeadline:
+        profile?.role === 'student' && settingsReady && settings.student_session_timeout_enabled
+          ? sessionDeadline
+          : null,
       refreshProfile,
       refreshSettings,
       signOut,
@@ -623,6 +676,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithQuickLogin,
       changePassword,
       sessionDeadline,
+      settingsReady,
       refreshProfile,
       refreshSettings,
       signOut,

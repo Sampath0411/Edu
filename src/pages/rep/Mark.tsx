@@ -77,10 +77,10 @@ interface EnrollmentRow {
 }
 
 const STATUS_OPTIONS: { value: AttendanceStatus; label: string; short: string; active: string }[] = [
-  { value: 'present', label: 'Present', short: 'P', active: 'bg-safe text-white dark:text-[#06200f]' },
-  { value: 'absent', label: 'Absent', short: 'A', active: 'bg-danger text-white dark:text-[#2a0c08]' },
-  { value: 'od', label: 'On duty', short: 'OD', active: 'bg-accent text-accent-ink' },
-  { value: 'medical', label: 'Medical', short: 'Med', active: 'bg-accent text-accent-ink' },
+  { value: 'present', label: 'Present', short: 'P', active: 'bg-safe-soft text-safe' },
+  { value: 'absent', label: 'Absent', short: 'A', active: 'bg-danger-soft text-danger' },
+  { value: 'od', label: 'OD', short: 'OD', active: 'bg-warning-soft text-warning' },
+  { value: 'medical', label: 'Medical', short: 'Med', active: 'bg-accent-soft text-accent' },
 ];
 
 function isNetworkError(error: unknown): boolean {
@@ -117,15 +117,13 @@ function MarkPicker({
             disabled={disabled}
             onClick={() => onChange(option.value)}
             title={option.label}
+            aria-label={`${option.label} for ${studentName}`}
             className={cx(
-              'inline-flex min-h-9 min-w-11 items-center justify-center rounded-lg px-2 text-xs font-bold transition-colors disabled:opacity-60',
+              'inline-flex min-h-11 min-w-[4.25rem] items-center justify-center rounded-lg px-2.5 text-sm font-semibold transition-colors duration-100 disabled:opacity-60',
               active ? option.active : 'text-muted hover:bg-surface hover:text-ink',
             )}
           >
-            <span className="sm:hidden" aria-hidden>
-              {option.short}
-            </span>
-            <span className="sr-only sm:not-sr-only">{option.label}</span>
+            {option.label}
           </button>
         );
       })}
@@ -351,13 +349,19 @@ export default function MarkAttendancePage() {
     let present = 0;
     let absent = 0;
     let excused = 0;
+    let od = 0;
+    let medical = 0;
     for (const student of rosterForDate) {
       const status = marks[student.id] ?? 'present';
       if (status === 'present') present += 1;
       else if (status === 'absent') absent += 1;
-      else excused += 1;
+      else {
+        excused += 1;
+        if (status === 'od') od += 1;
+        else medical += 1;
+      }
     }
-    return { present, absent, excused };
+    return { present, absent, excused, od, medical };
   }, [marks, rosterForDate]);
 
   const dirty = useMemo(
@@ -679,12 +683,12 @@ export default function MarkAttendancePage() {
                     aria-pressed={active}
                     onClick={() => setSelection({ kind: 'slot', slotId: slot.id })}
                     className={cx(
-                      'min-w-[10.5rem] shrink-0 rounded-2xl border px-3.5 py-3 text-left transition-colors',
-                      active ? 'border-accent bg-accent-soft shadow-soft' : 'border-line bg-surface hover:border-line-strong',
+                      'min-w-[10.5rem] shrink-0 rounded-xl border px-3.5 py-3 text-left transition-colors duration-100',
+                      active ? 'border-accent bg-accent-soft' : 'border-line bg-surface hover:border-line-strong',
                     )}
                   >
                     <span className="flex items-center justify-between gap-2">
-                      <span className={cx('tnum text-xs font-bold tracking-wide uppercase', active ? 'text-accent' : 'text-muted')}>
+                      <span className={cx('tnum text-xs font-semibold', active ? 'text-accent' : 'text-muted')}>
                         Period {slot.period_no}
                       </span>
                       {state === 'held' ? (
@@ -716,15 +720,15 @@ export default function MarkAttendancePage() {
                 aria-pressed={effectiveSelection.kind === 'custom'}
                 onClick={() => setSelection({ kind: 'custom' })}
                 className={cx(
-                  'min-w-[9rem] shrink-0 rounded-2xl border border-dashed px-3.5 py-3 text-left transition-colors',
+                  'min-w-[9rem] shrink-0 rounded-xl border border-dashed px-3.5 py-3 text-left transition-colors duration-100',
                   effectiveSelection.kind === 'custom'
-                    ? 'border-accent bg-accent-soft shadow-soft'
+                    ? 'border-accent bg-accent-soft'
                     : 'border-line-strong bg-surface hover:border-accent',
                 )}
               >
                 <span
                   className={cx(
-                    'text-xs font-bold tracking-wide uppercase',
+                    'text-xs font-semibold',
                     effectiveSelection.kind === 'custom' ? 'text-accent' : 'text-muted',
                   )}
                 >
@@ -854,14 +858,34 @@ export default function MarkAttendancePage() {
             </Card>
           ) : (
             <section aria-labelledby="roster-heading" className="space-y-4">
+              {!closed ? (
+                <div aria-label="Live attendance totals" className="grid grid-cols-4 gap-2">
+                  <div className="flex flex-col items-center rounded-xl bg-safe-soft px-2 py-2 text-safe">
+                    <span className="tnum text-base leading-[22px] font-semibold">{counts.present}</span>
+                    <span className="text-xs leading-4 font-medium">Present</span>
+                  </div>
+                  <div className="flex flex-col items-center rounded-xl bg-danger-soft px-2 py-2 text-danger">
+                    <span className="tnum text-base leading-[22px] font-semibold">{counts.absent}</span>
+                    <span className="text-xs leading-4 font-medium">Absent</span>
+                  </div>
+                  <div className="flex flex-col items-center rounded-xl bg-warning-soft px-2 py-2 text-warning">
+                    <span className="tnum text-base leading-[22px] font-semibold">{counts.od}</span>
+                    <span className="text-xs leading-4 font-medium">OD</span>
+                  </div>
+                  <div className="flex flex-col items-center rounded-xl bg-accent-soft px-2 py-2 text-accent">
+                    <span className="tnum text-base leading-[22px] font-semibold">{counts.medical}</span>
+                    <span className="text-xs leading-4 font-medium">Medical</span>
+                  </div>
+                </div>
+              ) : null}
               <Card className="overflow-hidden">
-                <div className="border-b border-line px-4 py-4 sm:px-5">
+                <div className="border-b border-line px-4 py-3.5 sm:px-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs font-bold tracking-[0.12em] text-muted uppercase">
+                      <p className="text-sm font-semibold text-muted">
                         Period {sessionInput.period_no} · {formatDate(date, 'weekday')}
                       </p>
-                      <h2 id="roster-heading" className="mt-1 text-xl leading-snug">
+                      <h2 id="roster-heading" className="mt-0.5 text-lg leading-6 font-semibold">
                         {subjectLabel(headingSubjectId)}
                       </h2>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
@@ -964,18 +988,18 @@ export default function MarkAttendancePage() {
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Search name or register number"
-                            className="pl-9"
+                            className="min-h-12 rounded-full pl-10"
                             autoComplete="off"
                           />
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <Button
-                            variant="secondary"
+                            variant="soft"
                             size="sm"
                             onClick={() => setAllVisible('present')}
                             disabled={visibleRoster.length === 0 || saving}
                           >
-                            All present
+                            Mark all present
                           </Button>
                           <Button
                             variant="secondary"
@@ -990,7 +1014,8 @@ export default function MarkAttendancePage() {
                       <div className="tnum flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                         <span className="font-semibold text-safe">{counts.present} present</span>
                         <span className="font-semibold text-danger">{counts.absent} absent</span>
-                        <span className="font-semibold text-accent">{counts.excused} OD / medical</span>
+                        <span className="font-semibold text-warning">{counts.od} OD</span>
+                        <span className="font-semibold text-accent">{counts.medical} medical</span>
                         <span className="text-muted">
                           {rosterForDate.length} students
                           {search.trim() ? ` · showing ${visibleRoster.length}` : ''}
@@ -1024,22 +1049,23 @@ export default function MarkAttendancePage() {
                               className={cx(
                                 'flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-5',
                                 changed && 'bg-accent-soft/25',
+                                student.id === profile?.id && !changed && 'bg-bg-tint',
                               )}
                             >
                               <div className="flex min-w-0 flex-1 items-center gap-3">
-                                <span className="tnum w-7 shrink-0 text-right text-sm font-semibold text-muted">
+                                <span className="tnum hidden w-6 shrink-0 text-right font-mono text-xs font-medium text-muted sm:block">
                                   {rowNumber}
                                 </span>
                                 <div className="min-w-0 flex-1">
-                                  <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-ink">
-                                    <span className="truncate">{student.full_name}</span>
+                                  <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-base leading-[22px] font-semibold text-ink">
+                                    <span className="min-w-0 break-words">{student.full_name}</span>
                                     {student.role !== 'student' ? (
-                                      <Badge tone="accent">{student.role === 'lr' ? 'LR' : 'CR'}</Badge>
+                                      <Badge tone="accent">{student.role === 'lr' ? 'LR' : 'CR'}{student.id === profile?.id ? ' · You' : ''}</Badge>
+                                    ) : student.id === profile?.id ? (
+                                      <Badge tone="accent">You</Badge>
                                     ) : null}
                                     {changed ? (
-                                      <span className="text-[0.6875rem] font-bold tracking-wide text-accent uppercase">
-                                        Changed
-                                      </span>
+                                      <span className="text-xs font-semibold text-accent">Changed</span>
                                     ) : null}
                                   </p>
                                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
@@ -1089,23 +1115,25 @@ export default function MarkAttendancePage() {
                   ) : null}
 
                   <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 lg:bottom-4">
-                    <Card className="flex flex-wrap items-center justify-between gap-3 p-3.5 shadow-lift sm:px-5">
-                      <div className="min-w-0 text-sm">
-                        <p className="font-semibold text-ink">
-                          {counts.present}/{rosterForDate.length} present
-                          {dirty ? (
-                            <span className="font-normal text-accent"> · unsaved changes</span>
-                          ) : existingHeld && !missingRecordsOnHeld ? (
-                            <span className="font-normal text-muted"> · all saved</span>
-                          ) : null}
-                        </p>
-                        <p className="text-xs text-muted">
-                          {dirty
-                            ? 'Save to update percentages and alerts.'
-                            : existingHeld && !missingRecordsOnHeld
-                              ? 'Change a mark to enable saving.'
-                              : 'Everyone is marked present. Save to record this class.'}
-                        </p>
+                    <Card className={cx('flex flex-wrap items-center justify-between gap-3 p-3.5 shadow-lift sm:px-5', dirty && 'border-warning')}>
+                      <div className="flex min-w-0 items-start gap-2 text-sm">
+                        {dirty ? <span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full bg-warning" /> : null}
+                        <div>
+                          <p className="font-semibold text-ink">
+                            {dirty
+                              ? 'Unsaved changes'
+                              : existingHeld && !missingRecordsOnHeld
+                                ? 'All changes saved'
+                                : `${counts.present}/${rosterForDate.length} present`}
+                          </p>
+                          <p className="text-xs text-muted">
+                            {dirty
+                              ? `${counts.present}/${rosterForDate.length} present · Save to update percentages and alerts.`
+                              : existingHeld && !missingRecordsOnHeld
+                                ? 'Change a mark to enable saving.'
+                                : 'Everyone is marked present. Save to record this class.'}
+                          </p>
+                        </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <Button

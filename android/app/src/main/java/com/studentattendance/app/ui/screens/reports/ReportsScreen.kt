@@ -108,7 +108,7 @@ private fun DateField(label: String, iso: String, onClick: () -> Unit, modifier:
                 Text(
                     if (isValidIsoDate(iso)) formatDate(iso, "medium") else iso.ifEmpty { "Choose a date" },
                     fontFamily = BodyFont,
-                    fontSize = 15.sp,
+                    fontSize = 16.sp,
                     color = c.ink,
                 )
                 Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = c.muted)
@@ -238,7 +238,7 @@ fun ReportsScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit) {
     if (!isAdmin && profile.sectionId == null) {
         ScreenColumn {
             PageHeading(eyebrow = "Reports", title = "Attendance reports")
-            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
+            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                 Notice(
                     "Your account is not attached to a section yet. Ask the admin to assign you before viewing reports.",
                     tone = "warning",
@@ -292,11 +292,11 @@ fun ReportsScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit) {
             }
 
             Text(
-                "DATE RANGE",
+                "Date range",
                 fontFamily = BodyFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                letterSpacing = 1.1.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
                 color = c.muted,
             )
             Spacer(Modifier.height(8.dp))
@@ -330,11 +330,11 @@ fun ReportsScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit) {
             }
             if (rangeError != null) {
                 Spacer(Modifier.height(10.dp))
-                Text(rangeError, fontFamily = BodyFont, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = c.danger)
+                Text(rangeError, fontFamily = BodyFont, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, color = c.danger)
             }
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(24.dp))
 
         when {
             rangeError != null -> Unit

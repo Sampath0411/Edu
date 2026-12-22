@@ -156,12 +156,30 @@ class AttendanceApi(private val api: SupabaseService) {
         warningThreshold: Int,
         excusedCountsPresent: Boolean,
         timezone: String,
+        studentSessionTimeoutEnabled: Boolean = true,
     ): AppSettings = rpc("admin_update_settings", SupabaseService.buildJsonObject {
         put("p_attendance_threshold", JsonPrimitive(attendanceThreshold))
         put("p_warning_threshold", JsonPrimitive(warningThreshold))
         put("p_excused_counts_present", JsonPrimitive(excusedCountsPresent))
         put("p_timezone", JsonPrimitive(timezone))
+        put("p_student_session_timeout_enabled", JsonPrimitive(studentSessionTimeoutEnabled))
     })
+
+    suspend fun adminSendNotice(title: String, body: String, sectionId: String?): AdminNoticeResult =
+        rpc("admin_send_notice", SupabaseService.buildJsonObject {
+            put("p_title", JsonPrimitive(title))
+            put("p_body", JsonPrimitive(body))
+            put("p_section_id", jp(sectionId))
+        })
+
+    suspend fun fetchAdminNotices(): List<AdminNotice> = api.selectList(
+        "admin_notices",
+        listOf(
+            "select" to "*",
+            "order" to "created_at.desc",
+            "limit" to "50",
+        ),
+    )
 
     // --- Representatives: timetable & notices -----------------------------
 
@@ -227,6 +245,22 @@ class AttendanceApi(private val api: SupabaseService) {
             put("profile_id", JsonPrimitive(profileId))
         }
         return json.decodeFromString(api.edgeRaw("rep-manage-students", payload, null))
+    }
+
+    suspend fun repRemoveStudentsBulk(profileIds: List<String>): BulkRemoveResult {
+        val payload = SupabaseService.buildJsonObject {
+            put("action", JsonPrimitive("remove_bulk"))
+            put("profile_ids", JsonArray(profileIds.map { JsonPrimitive(it) }))
+        }
+        return json.decodeFromString(api.edgeRaw("rep-manage-students", payload, null))
+    }
+
+    suspend fun adminRemoveStudentsBulk(profileIds: List<String>): BulkRemoveResult {
+        val payload = SupabaseService.buildJsonObject {
+            put("action", JsonPrimitive("remove_bulk"))
+            put("profile_ids", JsonArray(profileIds.map { JsonPrimitive(it) }))
+        }
+        return json.decodeFromString(api.edgeRaw("admin-manage-students", payload, null))
     }
 
     // --- Edge Functions ----------------------------------------------------
@@ -399,23 +433,25 @@ class AttendanceApi(private val api: SupabaseService) {
         ),
     )
 
-    suspend fun fetchMyHistory(): List<HistorySession> = api.selectList(
+    suspend fun fetchMyHistory(studentId: String? = null): List<HistorySession> = api.selectList(
         "class_sessions",
-        listOf(
-            "select" to "id,date,period_no,start_time,end_time,room,status,subject_id,section_id,subjects!class_sessions_subject_id_section_id_fkey(name,code),attendance_records(id,status,updated_at)",
-            "order" to "date.desc",
-            "order" to "period_no.desc",
-            "limit" to "240",
-        ),
+        buildList {
+            add("select" to "id,date,period_no,start_time,end_time,room,status,subject_id,section_id,subjects!class_sessions_subject_id_section_id_fkey(name,code),attendance_records(id,status,updated_at)")
+            if (studentId != null) add("attendance_records.student_id" to "eq.$studentId")
+            add("order" to "date.desc")
+            add("order" to "period_no.desc")
+            add("limit" to "240")
+        },
     )
 
-    suspend fun fetchMyDisputes(): List<StudentDisputeRow> = api.selectList(
+    suspend fun fetchMyDisputes(studentId: String? = null): List<StudentDisputeRow> = api.selectList(
         "disputes",
-        listOf(
-            "select" to "id,record_id,student_id,message,status,resolved_at,created_at,attendance_records!disputes_record_id_fkey(id,class_sessions!attendance_records_session_id_fkey(id,date,period_no,subject_id,subjects!class_sessions_subject_id_section_id_fkey(name,code)))",
-            "order" to "created_at.desc",
-            "limit" to "60",
-        ),
+        buildList {
+            add("select" to "id,record_id,student_id,message,status,resolved_at,created_at,attendance_records!disputes_record_id_fkey(id,class_sessions!attendance_records_session_id_fkey(id,date,period_no,subject_id,subjects!class_sessions_subject_id_section_id_fkey(name,code)))")
+            if (studentId != null) add("student_id" to "eq.$studentId")
+            add("order" to "created_at.desc")
+            add("limit" to "60")
+        },
     )
 
     suspend fun fetchRepDisputes(): List<StudentDisputeRow> = api.selectList(

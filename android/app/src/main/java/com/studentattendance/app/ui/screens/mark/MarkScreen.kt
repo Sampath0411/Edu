@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -116,7 +117,7 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
     if (sectionId == null) {
         ScreenColumn {
             PageHeading(eyebrow = "Representative", title = "Mark attendance")
-            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
+            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                 Notice(
                     "Your representative account is not attached to a section yet. Ask the admin to assign you to your section before marking attendance.",
                     tone = "warning",
@@ -497,12 +498,15 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
     }
 
     // UI --------------------------------------------------------------------
-    ScreenColumn {
-        PageHeading(
-            eyebrow = "Representative",
-            title = "Mark attendance",
-            subtitle = "Pick the class, adjust anyone who was absent, then save. Only held classes count.",
-        )
+    val showDock = sessionInput != null && rosterForDate.isNotEmpty() &&
+        existingSession?.status != "cancelled" && existingSession?.status != "holiday"
+    Box(Modifier.fillMaxSize()) {
+        ScreenColumn {
+            PageHeading(
+                eyebrow = "Representative",
+                title = "Mark attendance",
+                subtitle = "Pick the class, adjust anyone who was absent, then save. Only held classes count.",
+            )
 
         if (pendingCount > 0) {
             Notice(
@@ -600,6 +604,63 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
             onOpenStateDialog = { status -> openStateDialog(status) },
             onSave = { handleSave() },
         )
+        }
+            if (showDock) Spacer(Modifier.height(104.dp))
+        }
+
+        if (showDock) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = c.surface,
+                border = BorderStroke(1.dp, if (dirty) c.warning else c.line),
+                shadowElevation = 10.dp,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            when {
+                                dirty -> "Unsaved changes"
+                                existingHeld && !missingRecordsOnHeld -> "All changes saved"
+                                else -> "$presentCount/${rosterForDate.size} present"
+                            },
+                            fontFamily = BodyFont,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = c.ink,
+                        )
+                        Text(
+                            when {
+                                dirty -> "$presentCount/${rosterForDate.size} present · Save to update percentages and alerts."
+                                existingHeld && !missingRecordsOnHeld -> "Change a mark to enable saving."
+                                else -> "Everyone is marked present. Save to record this class."
+                            },
+                            fontFamily = BodyFont,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = c.muted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    AppButton(
+                        text = if (existingHeld && !missingRecordsOnHeld) "Save changes" else "Save attendance",
+                        onClick = { handleSave() },
+                        icon = Icons.Outlined.Save,
+                        loading = saving,
+                        enabled = canSave,
+                        size = ButtonSize.SM,
+                    )
+                }
+            }
         }
     }
 

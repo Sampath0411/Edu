@@ -50,6 +50,7 @@ import com.studentattendance.app.ui.components.SelectOption
 import com.studentattendance.app.ui.components.useAsync
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.normalizeEmail
 import com.studentattendance.app.util.normalizeName
@@ -250,7 +251,7 @@ internal fun AdminRepsTab(
         )
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         Column {
             SectionTitle(
                 title = "Representative seats",
@@ -283,10 +284,10 @@ internal fun AdminRepsTab(
                             Spacer(Modifier.height(10.dp))
                             when {
                                 rep != null && repProfile != null -> {
-                                    Text(repProfile.fullName, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
+                                    Text(repProfile.fullName, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
                                     Spacer(Modifier.height(2.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(repProfile.regNo, fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                                        Text(repProfile.regNo, fontFamily = MonoFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
                                         Spacer(Modifier.width(8.dp))
                                         if (!repProfile.contactEmail.isNullOrBlank()) {
                                             Icon(Icons.Outlined.Mail, contentDescription = null, tint = c.muted, modifier = Modifier.size(12.dp))
@@ -295,12 +296,13 @@ internal fun AdminRepsTab(
                                                 repProfile.contactEmail ?: "",
                                                 fontFamily = BodyFont,
                                                 fontSize = 12.sp,
+                                                lineHeight = 16.sp,
                                                 color = c.muted,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         } else {
-                                            Text("No email on file", fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                                            Text("No email on file", fontFamily = BodyFont, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
                                         }
                                     }
                                     if (repProfile.mustChangePassword) {
@@ -329,7 +331,8 @@ internal fun AdminRepsTab(
                                     Text(
                                         "This seat is linked to an account that could not be loaded.",
                                         fontFamily = BodyFont,
-                                        fontSize = 13.sp,
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp,
                                         color = c.muted,
                                     )
                                     Spacer(Modifier.height(10.dp))
@@ -345,8 +348,8 @@ internal fun AdminRepsTab(
                                     Text(
                                         "Nobody holds this seat yet. Create a new account below, or promote a student from ${section.name}.",
                                         fontFamily = BodyFont,
-                                        fontSize = 13.sp,
-                                        lineHeight = 19.sp,
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp,
                                         color = c.muted,
                                     )
                                     if (assignable.isNotEmpty()) {

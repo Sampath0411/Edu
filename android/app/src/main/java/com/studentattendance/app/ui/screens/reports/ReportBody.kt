@@ -48,6 +48,7 @@ import com.studentattendance.app.ui.components.SectionTitle
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.ui.theme.riskColorFor
 import com.studentattendance.app.ui.theme.riskSoftFor
 import com.studentattendance.app.util.RiskState
@@ -70,19 +71,19 @@ private fun SummaryCard(
     val c = AppTheme.colors
     AppCard(modifier = modifier, contentPadding = 16.dp) {
         Text(
-            label.uppercase(),
+            label,
             fontFamily = BodyFont,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            letterSpacing = 1.1.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
             color = c.muted,
         )
         Text(
             value,
             fontFamily = DisplayFont,
             fontWeight = FontWeight.Bold,
-            fontSize = 32.sp,
-            lineHeight = 36.sp,
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
             color = valueColor ?: c.ink,
             modifier = Modifier.padding(top = 4.dp),
         )
@@ -204,7 +205,7 @@ internal fun ReportBody(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(c.bgTint.copy(alpha = 0.55f))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -262,7 +263,7 @@ internal fun ReportBody(
                                             subject.name,
                                             fontFamily = DisplayFont,
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 17.sp,
+                                            fontSize = 16.sp,
                                             lineHeight = 22.sp,
                                             color = c.ink,
                                         )
@@ -273,7 +274,8 @@ internal fun ReportBody(
                                             formatPercent(average),
                                             fontFamily = DisplayFont,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 23.sp,
+                                            fontSize = 22.sp,
+                                            lineHeight = 28.sp,
                                             color = riskColorFor(state),
                                         )
                                     } else {
@@ -355,11 +357,11 @@ internal fun ReportBody(
                                     verticalAlignment = Alignment.Bottom,
                                 ) {
                                     Text(
-                                        "STUDENT",
+                                        "Student",
                                         fontFamily = BodyFont,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp,
-                                        letterSpacing = 0.8.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
                                         color = c.muted,
                                         modifier = Modifier.width(studentColWidth).padding(horizontal = 12.dp),
                                     )
@@ -415,7 +417,8 @@ internal fun ReportBody(
                                             )
                                             Text(
                                                 student.regNo,
-                                                fontFamily = BodyFont,
+                                                fontFamily = MonoFont,
+                                                fontWeight = FontWeight.Medium,
                                                 fontSize = 11.sp,
                                                 color = c.muted,
                                                 maxLines = 1,

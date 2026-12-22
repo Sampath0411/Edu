@@ -169,15 +169,15 @@ export default function LoginPage() {
                       <span className="tnum font-display text-[3.15rem] leading-none font-bold tracking-[-0.04em] text-ink">86</span>
                       <span className="font-display text-xl font-bold text-muted">%</span>
                     </div>
-                    <p className="mt-1.5 text-[0.6875rem] font-semibold tracking-[0.16em] text-muted uppercase">Attendance</p>
+                    <p className="mt-1.5 text-xs font-medium text-muted">Attendance</p>
                   </div>
                   <dl className="grid grid-cols-2 gap-x-6 text-right">
                     <div>
-                      <dt className="text-[0.6875rem] font-semibold tracking-[0.14em] text-muted uppercase">Attended</dt>
+                      <dt className="text-xs font-medium text-muted">Attended</dt>
                       <dd className="tnum mt-1 font-display text-lg font-bold text-ink">12/14</dd>
                     </div>
                     <div>
-                      <dt className="text-[0.6875rem] font-semibold tracking-[0.14em] text-muted uppercase">Can skip</dt>
+                      <dt className="text-xs font-medium text-muted">Can skip</dt>
                       <dd className="tnum mt-1 font-display text-lg font-bold text-accent">2</dd>
                     </div>
                   </dl>
@@ -225,8 +225,8 @@ export default function LoginPage() {
 
               {quick ? (
                 <div className="mb-5">
-                  <div className="rounded-2xl border border-accent/35 bg-accent-soft/70 p-5 text-center">
-                    <span className="inline-flex size-16 items-center justify-center rounded-full bg-surface text-accent shadow-soft">
+                  <div className="rounded-xl border border-line bg-bg-tint p-5 text-center">
+                    <span className="inline-flex size-16 items-center justify-center rounded-full bg-surface text-accent">
                       <Fingerprint aria-hidden className="size-8" strokeWidth={1.75} />
                     </span>
                     <p className="login-kicker mt-3">Fingerprint sign-in</p>

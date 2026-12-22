@@ -32,7 +32,7 @@ fun SectionScreen(vm: AppViewModel, state: AppUiState) {
     if (sectionId == null) {
         ScreenColumn {
             PageHeading(eyebrow = "Representative", title = "My section")
-            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
+            AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
                 Notice(
                     "Your representative account is not attached to a section yet. Ask the admin to assign you before viewing your section.",
                     tone = "warning",
@@ -68,7 +68,7 @@ fun SectionScreen(vm: AppViewModel, state: AppUiState) {
                 SegmentOption("notices", "Notices", Icons.Outlined.Campaign),
             ),
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(24.dp))
 
         when (tab) {
             "timetable" -> SectionTimetableTab(vm, state, sectionId)

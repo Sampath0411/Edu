@@ -50,7 +50,7 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = AppTheme.colors
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(16.dp)
     val border = BorderStroke(1.dp, c.line)
     val inner: @Composable () -> Unit = {
         Column(modifier = Modifier.padding(contentPadding), content = content)
@@ -62,7 +62,7 @@ fun AppCard(
             shape = shape,
             color = c.surface,
             border = border,
-            shadowElevation = 3.dp,
+            shadowElevation = 0.dp,
         ) { inner() }
     } else {
         Surface(
@@ -70,7 +70,7 @@ fun AppCard(
             shape = shape,
             color = c.surface,
             border = border,
-            shadowElevation = 3.dp,
+            shadowElevation = 0.dp,
         ) { inner() }
     }
 }
@@ -84,7 +84,7 @@ fun SectionTitle(title: String, subtitle: String? = null, action: (@Composable (
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, color = c.ink, lineHeight = 24.sp)
+            Text(title, fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, color = c.ink, lineHeight = 26.sp)
             if (subtitle != null) {
                 Text(subtitle, fontFamily = BodyFont, fontSize = 14.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp), lineHeight = 20.sp)
             }
@@ -112,18 +112,18 @@ fun PageHeading(
         Column(modifier = Modifier.weight(1f)) {
             if (eyebrow != null) {
                 Text(
-                    eyebrow.uppercase(),
+                    eyebrow,
                     fontFamily = BodyFont,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     fontSize = 12.sp,
-                    letterSpacing = 1.4.sp,
-                    color = c.accent,
-                    modifier = Modifier.padding(bottom = 4.dp),
+                    lineHeight = 16.sp,
+                    color = c.muted,
+                    modifier = Modifier.padding(bottom = 2.dp),
                 )
             }
-            Text(title, fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 32.sp, color = c.ink)
+            Text(title, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 30.sp, letterSpacing = (-0.25).sp, color = c.ink)
             if (subtitle != null) {
-                Text(subtitle, fontFamily = BodyFont, fontSize = 15.sp, lineHeight = 22.sp, color = c.muted, modifier = Modifier.padding(top = 6.dp))
+                Text(subtitle, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.muted, modifier = Modifier.padding(top = 4.dp))
             }
         }
         if (action != null) {
@@ -144,19 +144,19 @@ fun Badge(text: String, tone: String = "neutral", dot: Boolean = false, modifier
         "outline" -> Color.Transparent to c.muted
         else -> c.neutralSoft to c.neutral
     }
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(6.dp)
     Row(
         modifier = modifier
             .then(if (tone == "outline") Modifier.border(1.dp, c.line, shape) else Modifier)
             .background(bg, shape)
-            .padding(horizontal = 10.dp, vertical = 3.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (dot) {
             Box(Modifier.size(6.dp).background(fg, CircleShape))
             Spacer(Modifier.width(6.dp))
         }
-        Text(text, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = fg, maxLines = 1)
+        Text(text, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, color = fg, maxLines = 1)
     }
 }
 
@@ -179,13 +179,13 @@ fun RiskPill(state: RiskState, percent: Double?, showLabel: Boolean = true, smal
     val text = if (state == RiskState.NEUTRAL) "No classes yet" else "${formatPercent(percent)}" + if (showLabel) " · $label" else ""
     Row(
         modifier = Modifier
-            .background(bg, RoundedCornerShape(999.dp))
-            .padding(horizontal = if (small) 8.dp else 12.dp, vertical = if (small) 2.dp else 4.dp),
+            .background(bg, RoundedCornerShape(6.dp))
+            .padding(horizontal = if (small) 8.dp else 10.dp, vertical = if (small) 2.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(6.dp).background(fg, CircleShape))
         Spacer(Modifier.width(6.dp))
-        Text(text, fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = if (small) 12.sp else 14.sp, color = fg)
+        Text(text, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = if (small) 12.sp else 13.sp, color = fg)
     }
 }
 
@@ -239,14 +239,14 @@ fun Notice(text: String, tone: String = "accent", modifier: Modifier = Modifier)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(bg, RoundedCornerShape(14.dp))
-            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .background(bg, RoundedCornerShape(12.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.padding(top = 1.dp).size(18.dp))
         Spacer(Modifier.width(10.dp))
-        Text(text, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 21.sp, color = c.ink, modifier = Modifier.weight(1f))
+        Text(text, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.ink, modifier = Modifier.weight(1f))
     }
 }
 
@@ -254,8 +254,8 @@ fun Notice(text: String, tone: String = "accent", modifier: Modifier = Modifier)
 fun LabelValue(label: String, value: String, modifier: Modifier = Modifier) {
     val c = AppTheme.colors
     Column(modifier = modifier) {
-        Text(label.uppercase(), fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.2.sp, color = c.muted)
-        Text(value, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = c.ink, modifier = Modifier.padding(top = 2.dp))
+        Text(label, fontFamily = BodyFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted)
+        Text(value, fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink, modifier = Modifier.padding(top = 2.dp))
     }
 }
 

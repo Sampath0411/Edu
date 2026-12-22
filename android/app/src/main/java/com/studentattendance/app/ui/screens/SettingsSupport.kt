@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
@@ -47,6 +49,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.studentattendance.app.ui.components.AppCard
 import com.studentattendance.app.ui.components.Badge
+import com.studentattendance.app.ui.components.DividerLine
 import com.studentattendance.app.ui.components.SegmentOption
 import com.studentattendance.app.ui.components.SegmentedControl
 import com.studentattendance.app.ui.components.SectionTitle
@@ -54,6 +57,7 @@ import com.studentattendance.app.ui.components.roleLabel
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.util.initialsOf
 import com.studentattendance.app.util.validateNewPassword
 import com.studentattendance.app.data.Profile
@@ -97,51 +101,61 @@ internal fun passwordProblem(password: String): String? {
 @Composable
 internal fun SettingsProfileCard(profile: Profile, section: Section?, timezone: String) {
     val c = AppTheme.colors
-        AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(c.accentSoft),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        initialsOf(profile.fullName).ifEmpty { "?" },
-                        fontFamily = DisplayFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        color = c.accent,
-                    )
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(profile.fullName, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = c.ink)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        buildString {
-                            append(profile.regNo)
-                            append(" · ")
-                            append(roleLabel(profile.role))
-                            if (profile.role != "admin" && section != null) {
-                                append(" · ")
-                                append(section.name)
-                            }
-                        },
-                        fontFamily = BodyFont,
-                        fontSize = 14.sp,
-                        color = c.muted,
-                    )
-                }
+    AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(c.accentSoft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    initialsOf(profile.fullName).ifEmpty { "?" },
+                    fontFamily = DisplayFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = c.accent,
+                )
             }
-            if (profile.isRep || profile.role == "student" || profile.role == "admin") {
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (profile.isRep) Badge("Representative", tone = "accent")
-                    Badge(timezone, tone = "outline")
-                }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    profile.fullName,
+                    fontFamily = DisplayFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp,
+                    lineHeight = 24.sp,
+                    color = c.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    buildString {
+                        append(profile.regNo)
+                        append(" · ")
+                        append(roleLabel(profile.role))
+                        if (profile.role != "admin" && section != null) {
+                            append(" · ")
+                            append(section.name)
+                        }
+                    },
+                    fontFamily = BodyFont,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = c.muted,
+                )
             }
         }
+        if (profile.isRep || profile.role == "student" || profile.role == "admin") {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (profile.isRep) Badge("Representative", tone = "accent")
+                Badge(timezone, tone = "outline")
+            }
+        }
+    }
 }
 
 private fun studentQrBitmap(payload: String, size: Int = 512): Bitmap? = try {
@@ -166,18 +180,24 @@ internal fun StudentQrCard(profile: Profile) {
     val c = AppTheme.colors
     val payload = "student-attendance:student:${profile.regNo}"
     val bitmap = remember(profile.regNo) { studentQrBitmap(payload) }
-    SectionTitle(
-        title = "Your student QR code",
-        subtitle = "Show this code to your CR, LR or faculty to verify your registration number.",
+    Text(
+        "Student profile and QR",
+        fontFamily = BodyFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = c.muted,
+        modifier = Modifier.padding(bottom = 8.dp),
     )
-    AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+    AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(196.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .size(92.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(androidx.compose.ui.graphics.Color.White)
-                    .padding(10.dp),
+                    .border(1.dp, c.line, RoundedCornerShape(12.dp))
+                    .padding(6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (bitmap != null) {
@@ -187,60 +207,86 @@ internal fun StudentQrCard(profile: Profile) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
-                    Text("QR code could not be drawn", fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
+                    Text(
+                        "QR unavailable",
+                        fontFamily = BodyFont,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = c.muted,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                "REGISTRATION NUMBER",
-                fontFamily = BodyFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                letterSpacing = 1.2.sp,
-                color = c.muted,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(profile.regNo, fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = c.ink)
-            Spacer(Modifier.height(2.dp))
-            Text(profile.fullName, fontFamily = BodyFont, fontSize = 14.sp, color = c.muted, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "This QR code belongs to you. It contains only your registration number.",
-                fontFamily = BodyFont,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-                color = c.muted,
-                textAlign = TextAlign.Center,
-            )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    profile.fullName,
+                    fontFamily = DisplayFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp,
+                    lineHeight = 24.sp,
+                    color = c.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    profile.regNo,
+                    fontFamily = MonoFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = c.muted,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "Student · Your personal QR",
+                    fontFamily = BodyFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = c.muted,
+                )
+            }
         }
+        Spacer(Modifier.height(12.dp))
+        DividerLine()
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Show this code to your CR, LR or faculty to verify your registration number. It contains only your registration number and updates automatically if it changes.",
+            fontFamily = BodyFont,
+            fontSize = 12.sp,
+            lineHeight = 20.sp,
+            color = c.muted,
+        )
     }
 }
 
 @Composable
 internal fun SettingsAppearanceCard(theme: String, onThemeChange: (String) -> Unit) {
     val c = AppTheme.colors
-        SectionTitle(title = "Appearance", subtitle = "Light, dark, or follow your device.")
-        AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 18.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionIcon(Icons.Outlined.Palette)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Theme", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.ink)
-                    Text("Warm paper by day, calm ink by night.", fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
-                }
+    SectionTitle(title = "Appearance", subtitle = "Light, dark, or follow your device.")
+    AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionIcon(Icons.Outlined.Palette)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Theme", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
+                Text("Warm paper by day, calm ink by night.", fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.muted)
             }
-            Spacer(Modifier.height(14.dp))
-            SegmentedControl(
-                value = theme,
-                onChange = onThemeChange,
-                options = listOf(
-                    SegmentOption("light", "Light", Icons.Outlined.LightMode),
-                    SegmentOption("dark", "Dark", Icons.Outlined.DarkMode),
-                    SegmentOption("system", "System", Icons.Outlined.Computer),
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
+        Spacer(Modifier.height(14.dp))
+        SegmentedControl(
+            value = theme,
+            onChange = onThemeChange,
+            options = listOf(
+                SegmentOption("light", "Light", Icons.Outlined.LightMode),
+                SegmentOption("dark", "Dark", Icons.Outlined.DarkMode),
+                SegmentOption("system", "System", Icons.Outlined.Computer),
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable

@@ -1,4 +1,13 @@
-import { useEffect, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode,
+  type TouchEvent,
+} from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -11,6 +20,7 @@ import {
   LayoutDashboard,
   LogOut,
   Moon,
+  RefreshCw,
   Settings,
   ShieldCheck,
   Sun,
@@ -27,6 +37,9 @@ import { formatSessionRemaining } from '../lib/sessionTimer';
 import { Logo, cx, IconButton } from './ui';
 import { useToast } from './overlays';
 import type { Role } from '../types';
+
+const PULL_THRESHOLD = 56;
+const PULL_MAX = 96;
 
 export function homePathFor(role: Role | undefined | null): string {
   if (role === 'cr' || role === 'lr') return '/mark';
@@ -70,6 +83,7 @@ function navFor(role: Role): NavItem[] {
   if (role === 'cr' || role === 'lr') {
     return [
       { to: '/mark', label: 'Mark attendance', shortLabel: 'Mark', icon: ClipboardCheck },
+      { to: '/attendance', label: 'My attendance', shortLabel: 'Mine', icon: CalendarCheck },
       { to: '/section', label: 'My section', shortLabel: 'Section', icon: Users },
       { to: '/reports', label: 'Reports', shortLabel: 'Reports', icon: LayoutDashboard },
       { to: '/notifications', label: 'Alerts', shortLabel: 'Alerts', icon: Bell },
@@ -136,8 +150,8 @@ export function SessionTimer() {
       aria-label={`Session time remaining ${text}. Students are signed out automatically after 3 minutes.`}
       title="Students are signed out automatically 3 minutes after signing in."
       className={cx(
-        'tnum inline-flex h-10 items-center gap-1.5 rounded-full border px-2.5 text-sm font-bold tabular-nums transition-colors',
-        urgent ? 'border-danger/50 bg-danger-soft text-danger' : 'border-line bg-surface text-ink-2',
+        'tnum inline-flex h-10 items-center gap-1.5 rounded-full px-3 font-mono text-xs font-medium transition-colors',
+        urgent ? 'bg-danger-soft text-danger' : 'bg-bg-tint text-muted',
       )}
     >
       <Clock aria-hidden className="size-4 shrink-0" />
@@ -153,11 +167,11 @@ function NotificationBell() {
     <NavLink
       to="/notifications"
       aria-label={unread > 0 ? `Alerts, ${unread} unread` : 'Alerts'}
-      className="relative inline-flex size-10 items-center justify-center rounded-full border border-line bg-surface text-ink-2 transition-colors hover:border-accent hover:text-accent"
+      className="relative inline-flex size-10 items-center justify-center rounded-full text-ink-2 transition-colors duration-100 hover:bg-surface-2 hover:text-ink"
     >
-      <Bell aria-hidden className="size-[1.1rem]" />
+      <Bell aria-hidden className="size-5" />
       {unread > 0 ? (
-        <span className="tnum absolute -top-1 -right-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[0.6875rem] font-bold text-white dark:text-[#2a0c08]">
+        <span className="tnum absolute -top-0.5 -right-0.5 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-danger px-1 text-[0.6875rem] font-bold text-white dark:text-[#4a0002]">
           {unread > 9 ? '9+' : unread}
         </span>
       ) : null}
@@ -246,7 +260,7 @@ function SidebarIdentity() {
         <div className="min-w-0">
           <p className="truncate font-semibold text-ink">{profile.full_name}</p>
           <p className="truncate text-xs text-muted">
-            {profile.reg_no} · {roleLabel(profile.role)}
+            <span className="font-mono">{profile.reg_no}</span> · {roleLabel(profile.role)}
           </p>
         </div>
       </div>
@@ -271,11 +285,97 @@ function SidebarIdentity() {
 }
 
 export function AppShell() {
-  const { profile } = useAuth();
+  const { profile, refreshProfile, refreshSettings } = useAuth();
   const location = useLocation();
+  const queryClient = useQueryClient();
   const online = useOfflineSync();
   const items = profile ? navFor(profile.role) : [];
   const [scrolled, setScrolled] = useState(false);
+
+  // Swipe-down-to-refresh for the mobile PWA. Only arms when the page is at
+  // the very top so it never fights normal scrolling inside a long list.
+  const [pullDistance, setPullDistance] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const pullRef = useRef(0);
+  const touchRef = useRef<{ x: number; y: number } | null>(null);
+  const refreshingRef = useRef(false);
+
+  const triggerRefresh = useCallback(async () => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
+    setRefreshing(true);
+    pullRef.current = 40;
+    setPullDistance(40);
+    try {
+      await Promise.allSettled([
+        queryClient.refetchQueries({ type: 'active' }),
+        refreshSettings(),
+        refreshProfile(),
+      ]);
+      // Keep the spinner visible briefly so a fast connection still feels acknowledged.
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+    } finally {
+      refreshingRef.current = false;
+      setRefreshing(false);
+      pullRef.current = 0;
+      setPullDistance(0);
+    }
+  }, [queryClient, refreshProfile, refreshSettings]);
+
+  const onTouchStart = useCallback((event: TouchEvent) => {
+    if (refreshingRef.current || event.touches.length !== 1 || window.scrollY > 0) {
+      touchRef.current = null;
+      return;
+    }
+    const touch = event.touches[0];
+    touchRef.current = { x: touch.clientX, y: touch.clientY };
+  }, []);
+
+  const onTouchMove = useCallback((event: TouchEvent) => {
+    const start = touchRef.current;
+    if (!start || refreshingRef.current) return;
+    if (window.scrollY > 0) {
+      touchRef.current = null;
+      pullRef.current = 0;
+      setPullDistance(0);
+      return;
+    }
+    const touch = event.touches[0];
+    const dy = touch.clientY - start.y;
+    const dx = touch.clientX - start.x;
+    if (Math.abs(dx) > Math.abs(dy) + 8) {
+      touchRef.current = null;
+      pullRef.current = 0;
+      setPullDistance(0);
+      return;
+    }
+    if (dy <= 0) {
+      pullRef.current = 0;
+      setPullDistance(0);
+      return;
+    }
+    const next = Math.min(PULL_MAX, dy * 0.5);
+    pullRef.current = next;
+    setPullDistance(next);
+  }, []);
+
+  const finishPull = useCallback(() => {
+    touchRef.current = null;
+    if (refreshingRef.current) return;
+    if (pullRef.current >= PULL_THRESHOLD) {
+      void triggerRefresh();
+    } else {
+      pullRef.current = 0;
+      setPullDistance(0);
+    }
+  }, [triggerRefresh]);
+
+  const cancelPull = useCallback(() => {
+    touchRef.current = null;
+    if (refreshingRef.current) return;
+    pullRef.current = 0;
+    setPullDistance(0);
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -289,13 +389,19 @@ export function AppShell() {
   }, [location.pathname]);
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[16.5rem_minmax(0,1fr)]">
+    <div
+      className="min-h-dvh lg:grid lg:grid-cols-[16.5rem_minmax(0,1fr)]"
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={finishPull}
+      onTouchCancel={cancelPull}
+    >
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:text-accent-ink">
         Skip to content
       </a>
 
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-surface/70 backdrop-blur lg:flex">
+      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-surface lg:flex">
         <div className="px-5 pt-6 pb-5">
           <Logo />
           <p className="mt-2 text-sm text-muted">Know where you stand, every class.</p>
@@ -308,8 +414,8 @@ export function AppShell() {
               end={item.end}
               className={({ isActive }) =>
                 cx(
-                  'flex min-h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] font-semibold transition-colors',
-                  isActive ? 'bg-accent-soft text-accent' : 'text-ink-2 hover:bg-surface-2 hover:text-ink',
+                  'flex min-h-11 items-center gap-3 rounded-full px-4 text-sm font-semibold transition-colors duration-100',
+                  isActive ? 'bg-accent text-accent-ink' : 'text-ink-2 hover:bg-surface-2 hover:text-ink',
                 )
               }
             >
@@ -323,8 +429,8 @@ export function AppShell() {
 
       <div className="flex min-h-dvh min-w-0 flex-col">
         {/* Mobile / top bar */}
-        <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md lg:border-b-0 lg:bg-transparent lg:backdrop-blur-none">
-          <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-2 px-4 lg:justify-end lg:px-8">
+        <header className="sticky top-0 z-30 border-b border-line bg-bg lg:border-b-0 lg:bg-transparent">
+          <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-2 px-4 lg:justify-end lg:px-8">
             <NavLink
               to={homePathFor(profile?.role)}
               className="inline-flex min-w-0 items-center lg:hidden"
@@ -347,15 +453,37 @@ export function AppShell() {
           </div>
         ) : null}
 
-        <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-4 pt-4 pb-36 sm:px-6 lg:px-8 lg:pt-6 lg:pb-12">
+        <div
+          role="status"
+          aria-live="polite"
+          aria-hidden={!refreshing && pullDistance === 0}
+          className={cx(
+            'pointer-events-none flex items-center justify-center gap-2 overflow-hidden text-xs font-medium text-muted transition-[height,opacity] duration-150',
+            !refreshing && pullDistance === 0 && 'opacity-0',
+          )}
+          style={{ height: refreshing ? 40 : pullDistance * 0.45, opacity: refreshing ? 1 : Math.min(1, pullDistance / 40) }}
+        >
+          <RefreshCw
+            aria-hidden
+            className={cx('size-4 shrink-0', refreshing && 'animate-spin')}
+            style={refreshing ? undefined : { transform: `rotate(${Math.min(180, (pullDistance / PULL_THRESHOLD) * 180)}deg)` }}
+          />
+          <span>{refreshing ? 'Refreshing…' : pullDistance >= PULL_THRESHOLD ? 'Release to refresh' : 'Pull to refresh'}</span>
+        </div>
+
+        <main
+          id="main"
+          className="mx-auto w-full max-w-5xl flex-1 px-4 pt-3 pb-32 transition-transform duration-150 sm:px-6 lg:px-8 lg:pt-6 lg:pb-12"
+          style={{ transform: pullDistance > 0 && !refreshing ? `translateY(${Math.min(28, pullDistance * 0.35)}px)` : undefined }}
+        >
           <Outlet />
         </main>
 
         {/* Mobile bottom navigation: floating curved pill bar */}
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.7rem,env(safe-area-inset-bottom))] lg:hidden">
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.8rem,env(safe-area-inset-bottom))] lg:hidden">
           <nav
             aria-label="Primary"
-            className="pointer-events-auto mx-auto max-w-md rounded-[2rem] border border-line bg-surface/95 p-1.5 shadow-[0_18px_44px_-16px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+            className="pointer-events-auto mx-auto max-w-[358px] rounded-full border border-line bg-surface p-1 shadow-[0_14px_34px_-14px_rgba(0,0,0,0.38)]"
           >
             <ul className="flex items-stretch justify-between gap-0.5">
               {items.map((item) => {
@@ -367,27 +495,27 @@ export function AppShell() {
                   <li
                     key={item.to}
                     className={cx(
-                      'min-w-0 transition-all duration-200',
-                      active ? 'flex-[2.1]' : 'flex-1',
+                      'min-w-0 transition-[flex-grow] duration-200 ease-[cubic-bezier(0.2,0,0,1)]',
+                      active ? 'flex-[2.2]' : 'flex-1',
                     )}
                   >
                     <NavLink
                       to={item.to}
                       end={item.end}
                       aria-label={item.label}
-                      className="flex min-h-[3.6rem] items-center justify-center rounded-[1.6rem] px-1 py-1.5"
+                      className="flex min-h-11 items-center justify-center rounded-full px-1 py-1"
                     >
                       <span
                         className={cx(
-                          'inline-flex h-8 items-center justify-center gap-1.5 rounded-full transition-all duration-200',
+                          'inline-flex h-10 items-center justify-center gap-1.5 rounded-full transition-colors duration-200',
                           active
-                            ? 'bg-accent px-3 text-accent-ink shadow-soft'
-                            : 'min-w-12 bg-transparent text-muted hover:bg-surface-2 hover:text-ink',
+                            ? 'w-full bg-accent px-3 text-accent-ink'
+                            : 'size-10 bg-transparent text-muted hover:bg-surface-2 hover:text-ink',
                         )}
                       >
-                        <item.icon aria-hidden className="size-[1.15rem] shrink-0" strokeWidth={active ? 2.4 : 2} />
+                        <item.icon aria-hidden className="size-5 shrink-0" strokeWidth={active ? 2.2 : 1.9} />
                         {active ? (
-                          <span className="truncate text-[0.65rem] font-bold leading-none">
+                          <span className="truncate text-xs leading-none font-semibold">
                             {item.shortLabel}
                           </span>
                         ) : null}
@@ -417,11 +545,11 @@ export function PageHeading({
   eyebrow?: string;
 }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
       <div className="min-w-0">
-        {eyebrow ? <p className="mb-1 text-xs font-bold tracking-[0.14em] text-accent uppercase">{eyebrow}</p> : null}
-        <h1 className="text-[1.75rem] leading-tight sm:text-3xl">{title}</h1>
-        {subtitle ? <p className="mt-1.5 max-w-2xl text-[0.9375rem] text-muted">{subtitle}</p> : null}
+        {eyebrow ? <p className="mb-1 font-mono text-xs font-medium text-muted">{eyebrow}</p> : null}
+        <h1 className="text-2xl leading-[30px] font-bold tracking-[-0.25px]">{title}</h1>
+        {subtitle ? <p className="mt-1 max-w-2xl text-sm text-muted">{subtitle}</p> : null}
       </div>
       {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
     </div>

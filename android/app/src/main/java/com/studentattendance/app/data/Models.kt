@@ -121,6 +121,24 @@ data class RepNoticeResult(
 )
 
 @Serializable
+data class AdminNotice(
+    val id: String = "",
+    @SerialName("section_id") val sectionId: String? = null,
+    @SerialName("author_id") val authorId: String? = null,
+    val title: String = "",
+    val body: String = "",
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class AdminNoticeResult(
+    @SerialName("notice_id") val noticeId: String = "",
+    val recipients: Int = 0,
+    @SerialName("section_id") val sectionId: String? = null,
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
 data class ClassSession(
     val id: String = "",
     @SerialName("section_id") val sectionId: String = "",
@@ -189,6 +207,7 @@ data class AppSettings(
     val timezone: String = "Asia/Kolkata",
     @SerialName("daily_reminder_time") val dailyReminderTime: String = "07:00",
     @SerialName("suspicious_window_days") val suspiciousWindowDays: Int = 30,
+    @SerialName("student_session_timeout_enabled") val studentSessionTimeoutEnabled: Boolean = true,
 )
 
 @Serializable
@@ -423,6 +442,27 @@ data class RepRemoveStudentResult(
     @SerialName("reg_no") val regNo: String = "",
     @SerialName("full_name") val fullName: String = "",
     val removed: Boolean = true,
+)
+
+@Serializable
+data class BulkRemoveItem(
+    @SerialName("profile_id") val profileId: String = "",
+    @SerialName("reg_no") val regNo: String = "",
+    @SerialName("full_name") val fullName: String = "",
+)
+
+@Serializable
+data class BulkRemoveFailure(
+    @SerialName("profile_id") val profileId: String = "",
+    @SerialName("reg_no") val regNo: String = "",
+    @SerialName("full_name") val fullName: String = "",
+    val error: String = "",
+)
+
+@Serializable
+data class BulkRemoveResult(
+    val removed: List<BulkRemoveItem> = emptyList(),
+    val failed: List<BulkRemoveFailure> = emptyList(),
 )
 
 @Serializable

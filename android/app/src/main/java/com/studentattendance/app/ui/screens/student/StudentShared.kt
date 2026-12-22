@@ -54,8 +54,8 @@ internal fun PeriodBadge(period: Int) {
         modifier = Modifier.width(54.dp).clip(RoundedCornerShape(12.dp)).background(c.surface2).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("PERIOD", fontFamily = BodyFont, fontWeight = FontWeight.Bold, fontSize = 9.sp, letterSpacing = 0.8.sp, color = c.muted)
-        Text(period.toString(), fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 20.sp, color = c.ink)
+        Text("Period", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp, color = c.muted)
+        Text(period.toString(), fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 20.sp, color = c.ink)
     }
 }
 

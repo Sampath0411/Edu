@@ -125,6 +125,27 @@ export interface RepRemoveStudentResult {
   removed: boolean;
 }
 
+export interface BulkRemoveResult {
+  removed: { profile_id: string; reg_no: string; full_name: string }[];
+  failed: { profile_id: string; reg_no: string; full_name: string; error: string }[];
+}
+
+export interface AdminNotice {
+  id: string;
+  section_id: string | null;
+  author_id: string | null;
+  title: string;
+  body: string;
+  created_at: string;
+}
+
+export interface AdminNoticeResult {
+  notice_id: string;
+  recipients: number;
+  section_id: string | null;
+  created_at: string;
+}
+
 export interface RepMoveStudentResult {
   student_id: string;
   from_section_id: string | null;
@@ -227,6 +248,7 @@ export interface AppSettings {
   timezone: string;
   daily_reminder_time: string;
   suspicious_window_days: number;
+  student_session_timeout_enabled: boolean;
 }
 
 // --- RPC payloads ----------------------------------------------------------

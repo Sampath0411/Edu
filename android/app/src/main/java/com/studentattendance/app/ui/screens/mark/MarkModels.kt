@@ -43,7 +43,7 @@ internal data class StateDialogInfo(
 internal val MARK_STATUS_OPTIONS = listOf(
     Triple("present", "Present", "P"),
     Triple("absent", "Absent", "A"),
-    Triple("od", "On duty", "OD"),
+    Triple("od", "OD", "OD"),
     Triple("medical", "Medical", "Med"),
 )
 
@@ -68,19 +68,21 @@ internal fun MarkPicker(
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        MARK_STATUS_OPTIONS.forEach { (status, label, shortLabel) ->
+        MARK_STATUS_OPTIONS.forEach { (status, label, _) ->
             val active = status == value
             val bg = when {
                 !active -> Color.Transparent
-                status == "present" -> c.safe
-                status == "absent" -> c.danger
-                else -> c.accent
+                status == "present" -> c.safeSoft
+                status == "absent" -> c.dangerSoft
+                status == "od" -> c.warningSoft
+                else -> c.accentSoft
             }
             val fg = when {
                 !active -> c.muted
-                status == "present" -> if (c.isDark) Color(0xFF06200F) else Color.White
-                status == "absent" -> if (c.isDark) Color(0xFF2A0C08) else Color.White
-                else -> c.accentInk
+                status == "present" -> c.safe
+                status == "absent" -> c.danger
+                status == "od" -> c.warning
+                else -> c.accent
             }
             Surface(
                 onClick = { if (enabled) onChange(status) },
@@ -91,14 +93,14 @@ internal fun MarkPicker(
                 modifier = Modifier.weight(1f),
             ) {
                 Box(
-                    modifier = Modifier.height(36.dp).padding(horizontal = 2.dp),
+                    modifier = Modifier.height(44.dp).padding(horizontal = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         label,
                         fontFamily = BodyFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
                         color = fg,
                         maxLines = 1,
                         softWrap = false,

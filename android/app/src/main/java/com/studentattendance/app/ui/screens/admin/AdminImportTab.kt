@@ -61,6 +61,7 @@ import com.studentattendance.app.ui.components.SectionTitle
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.util.PreviewImportRow
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.parseStudentSheet
@@ -222,7 +223,7 @@ internal fun AdminImportTab(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
             SectionTitle(
                 title = "Import students into ${section.name}",
@@ -247,17 +248,17 @@ internal fun AdminImportTab(
                     }
                 },
                 enabled = !reading,
-                shape = RoundedCornerShape(18.dp),
-                color = c.bgTint.copy(alpha = 0.45f),
-                border = BorderStroke(2.dp, c.lineStrong),
+                shape = RoundedCornerShape(16.dp),
+                color = c.surface2,
+                border = BorderStroke(1.dp, c.line),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 26.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
-                        modifier = Modifier.size(48.dp).background(c.accentSoft, RoundedCornerShape(16.dp)),
+                        modifier = Modifier.size(48.dp).background(c.accentSoft, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Outlined.Upload, contentDescription = null, tint = c.accent, modifier = Modifier.size(22.dp))
@@ -267,15 +268,16 @@ internal fun AdminImportTab(
                         if (reading) "Reading the sheet…" else "Choose a CSV or Excel file",
                         fontFamily = BodyFont,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
                         color = c.ink,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Columns: reg_no, full_name, contact_email (optional). Headers like “Register No”, “Name” and “Email” also work.",
                         fontFamily = BodyFont,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
                         color = c.muted,
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
@@ -347,24 +349,27 @@ internal fun AdminImportTab(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 "#${row.row}",
-                                fontFamily = BodyFont,
-                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = MonoFont,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = 12.sp,
+                                lineHeight = 16.sp,
                                 color = c.muted,
                                 modifier = Modifier.width(40.dp),
                             )
                             Text(
                                 row.regNo.ifEmpty { "—" },
-                                fontFamily = BodyFont,
-                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = MonoFont,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = 13.sp,
+                                lineHeight = 18.sp,
                                 color = c.ink,
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 row.fullName.ifEmpty { "—" },
                                 fontFamily = BodyFont,
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
                                 color = c.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -379,11 +384,12 @@ internal fun AdminImportTab(
                                     row.contactEmail ?: "",
                                     fontFamily = BodyFont,
                                     fontSize = 12.sp,
+                                    lineHeight = 16.sp,
                                     color = c.ink2,
                                     modifier = Modifier.weight(1f),
                                 )
                             } else {
-                                Text("No email", fontFamily = BodyFont, fontSize = 12.sp, color = c.muted, modifier = Modifier.weight(1f))
+                                Text("No email", fontFamily = BodyFont, fontSize = 12.sp, lineHeight = 16.sp, color = c.muted, modifier = Modifier.weight(1f))
                             }
                             if (row.error != null) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -393,7 +399,8 @@ internal fun AdminImportTab(
                                         row.error ?: "",
                                         fontFamily = BodyFont,
                                         fontWeight = FontWeight.Medium,
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
                                         color = c.danger,
                                     )
                                 }
@@ -401,7 +408,7 @@ internal fun AdminImportTab(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = c.safe, modifier = Modifier.size(13.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Ready", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = c.safe)
+                                    Text("Ready", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, color = c.safe)
                                 }
                             }
                         }
@@ -445,7 +452,8 @@ internal fun AdminImportTab(
                             "Last import into ${lastOutcome.sectionName}",
                             fontFamily = DisplayFont,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 18.sp,
+                            fontSize = 20.sp,
+                            lineHeight = 26.sp,
                             color = c.ink,
                         )
                     }
@@ -454,7 +462,8 @@ internal fun AdminImportTab(
                         "${lastOutcome.created.size} created" +
                             if (lastOutcome.failed.isNotEmpty()) " · ${lastOutcome.failed.size} skipped" else "",
                         fontFamily = BodyFont,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
                         color = c.muted,
                     )
                 }
@@ -463,8 +472,8 @@ internal fun AdminImportTab(
                     Text(
                         "Every row was imported. Use the Credentials button at the top of the page to view and download the temporary passwords for ${lastOutcome.sectionName}.",
                         fontFamily = BodyFont,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
                         color = c.muted,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     )
@@ -473,11 +482,11 @@ internal fun AdminImportTab(
                         if (index > 0) DividerLine()
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(row.regNo, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = c.ink)
+                                Text(row.regNo, fontFamily = MonoFont, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp, color = c.ink)
                                 Spacer(Modifier.width(8.dp))
-                                Text(row.fullName.ifEmpty { "Unnamed row" }, fontFamily = BodyFont, fontSize = 13.sp, color = c.ink2)
+                                Text(row.fullName.ifEmpty { "Unnamed row" }, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.ink2)
                             }
-                            Text(row.error, fontFamily = BodyFont, fontSize = 12.sp, color = c.danger, modifier = Modifier.padding(top = 2.dp))
+                            Text(row.error, fontFamily = BodyFont, fontSize = 12.sp, lineHeight = 16.sp, color = c.danger, modifier = Modifier.padding(top = 2.dp))
                         }
                     }
                 }

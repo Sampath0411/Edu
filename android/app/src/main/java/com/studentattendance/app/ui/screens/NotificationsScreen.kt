@@ -60,6 +60,7 @@ import com.studentattendance.app.ui.components.SegmentedControl
 import com.studentattendance.app.ui.components.useAsync
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
+import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.timeAgo
 import kotlinx.coroutines.launch
@@ -288,8 +289,8 @@ private fun NotificationRow(notification: NotificationItem, onOpen: () -> Unit) 
                     notification.title,
                     fontFamily = BodyFont,
                     fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    lineHeight = 21.sp,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
                     color = if (unread) c.ink else c.ink2,
                     modifier = Modifier.weight(1f, fill = false),
                 )
@@ -299,10 +300,10 @@ private fun NotificationRow(notification: NotificationItem, onOpen: () -> Unit) 
                 }
             }
             Spacer(Modifier.height(4.dp))
-            Text(notification.body, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 21.sp, color = c.ink2)
+            Text(notification.body, fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.ink2)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(timeAgo(notification.createdAt), fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
+                Text(timeAgo(notification.createdAt), fontFamily = MonoFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, color = c.muted)
                 Text("·", fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
                 Text(meta.label, fontFamily = BodyFont, fontSize = 12.sp, color = c.muted)
                 if (deviceRef != null) {

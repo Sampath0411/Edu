@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BellRing,
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme, type ThemePreference } from '../context/ThemeProvider';
-import { PageHeading, roleLabel } from '../components/layout';
+import { roleLabel } from '../components/layout';
 import {
   Badge,
   Button,
@@ -29,7 +29,6 @@ import {
   Notice,
   PasswordInput,
   SegmentedControl,
-  SectionTitle,
   Skeleton,
   Switch,
   cx,
@@ -88,6 +87,30 @@ function passwordProblem(password: string): string | null {
     return 'Choose a password that is not easy to guess.';
   }
   return null;
+}
+
+function GroupLabel({
+  title,
+  description,
+  action,
+  id,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  id?: string;
+}) {
+  return (
+    <div className="mb-2 flex items-end justify-between gap-3 px-1">
+      <div className="min-w-0">
+        <h2 id={id} className="text-xs leading-4 font-semibold text-muted">
+          {title}
+        </h2>
+        {description ? <p className="mt-0.5 text-xs leading-5 text-muted">{description}</p> : null}
+      </div>
+      {action ? <div className="shrink-0">{action}</div> : null}
+    </div>
+  );
 }
 
 export default function SettingsPage() {
@@ -333,47 +356,49 @@ export default function SettingsPage() {
   const passkeysAvailable = passkeysSupported();
 
   return (
-    <div className="space-y-8">
-      <PageHeading
-        eyebrow="Your account"
-        title="Settings"
-        subtitle="Notifications, security and appearance for your account on this device."
-      />
+    <div className="space-y-6">
+      <header>
+        <h1 className="text-2xl leading-[30px] font-bold tracking-[-0.25px]">Settings</h1>
+        <p className="mt-1 text-sm text-muted">Notifications, security and appearance for your account on this device.</p>
+      </header>
 
-      {/* Profile */}
-      <Card className="p-5 sm:p-6">
-        <div className="flex flex-wrap items-center gap-4">
-          <span
-            aria-hidden
-            className="inline-flex size-14 shrink-0 items-center justify-center rounded-2xl bg-accent-soft font-display text-lg font-bold text-accent"
-          >
-            {profile.full_name
-              .split(/\s+/)
-              .slice(0, 2)
-              .map((p) => p[0]?.toUpperCase() ?? '')
-              .join('') || '?'}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="font-display text-xl font-bold text-ink">{profile.full_name}</p>
-            <p className="mt-0.5 text-sm text-muted">
-              {profile.reg_no} · {roleLabel(profile.role)}
-              {profile.role !== 'admin' && sectionQuery.data ? ` · ${sectionQuery.data.name}` : ''}
-            </p>
+      {/* Profile — students get their real personal QR combined with identity */}
+      {profile.role === 'student' ? (
+        <StudentQrCard profile={profile} />
+      ) : (
+        <section aria-label="Profile">
+          <GroupLabel title="Profile" />
+          <div className="card flex flex-wrap items-center gap-4 p-4">
+            <span
+              aria-hidden
+              className="inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-accent-soft font-display text-base font-bold text-accent"
+            >
+              {profile.full_name
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((p) => p[0]?.toUpperCase() ?? '')
+                .join('') || '?'}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-lg leading-6 font-semibold text-ink">{profile.full_name}</p>
+              <p className="mt-0.5 text-sm text-muted">
+                <span className="font-mono text-[13px]">{profile.reg_no}</span> · {roleLabel(profile.role)}
+                {profile.role !== 'admin' && sectionQuery.data ? ` · ${sectionQuery.data.name}` : ''}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {profile.role === 'cr' || profile.role === 'lr' ? <Badge tone="accent">Representative</Badge> : null}
+              <Badge tone="outline">{settings.timezone}</Badge>
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {profile.role !== 'student' && profile.role !== 'admin' ? <Badge tone="accent">Representative</Badge> : null}
-            <Badge tone="outline">{settings.timezone}</Badge>
-          </div>
-        </div>
-      </Card>
-
-      {profile.role === 'student' ? <StudentQrCard profile={profile} /> : null}
+        </section>
+      )}
 
       {/* Appearance */}
       <section aria-labelledby="appearance-heading">
-        <SectionTitle title="Appearance" subtitle="Light, dark, or follow your device." />
-        <Card className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6" >
-          <div className="flex items-center gap-3" id="appearance-heading">
+        <GroupLabel id="appearance-heading" title="Appearance" />
+        <Card className="flex flex-wrap items-center justify-between gap-4 p-4">
+          <div className="flex items-center gap-3">
             <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-2 text-ink-2">
               <Palette aria-hidden className="size-5" />
             </span>
@@ -397,12 +422,13 @@ export default function SettingsPage() {
 
       {/* Notifications */}
       <section aria-labelledby="notifications-heading">
-        <SectionTitle
+        <GroupLabel
+          id="notifications-heading"
           title="Notifications"
-          subtitle="Alerts are always saved in the app. Choose how else we reach you."
+          description="Alerts are always saved in the app. Choose how else we reach you."
         />
-        <div className="space-y-4">
-          <Card className="px-5 py-2 sm:px-6">
+        <div className="space-y-3">
+          <Card className="px-4 py-2">
             <div id="notifications-heading" className="flex items-start justify-between gap-4 py-3">
               <div className="flex min-w-0 items-start gap-3">
                 <span
@@ -453,7 +479,7 @@ export default function SettingsPage() {
             ) : null}
           </Card>
 
-          <Card className="divide-y divide-line px-5 sm:px-6">
+          <Card className="divide-y divide-line px-4">
             {prefsQuery.isLoading ? (
               <div className="space-y-3 py-4">
                 <Skeleton className="h-5 w-48" />
@@ -498,9 +524,9 @@ export default function SettingsPage() {
 
       {/* Passkeys */}
       <section aria-label="Passkeys">
-        <SectionTitle
+        <GroupLabel
           title="Passkeys"
-          subtitle="Sign in with your fingerprint, face, or screen lock instead of a password."
+          description="Sign in with your fingerprint, face, or screen lock instead of a password."
           action={
             passkeysAvailable ? (
               <Button
@@ -577,11 +603,11 @@ export default function SettingsPage() {
 
       {/* Quick sign-in */}
       <section aria-label="Quick sign-in">
-        <SectionTitle
+        <GroupLabel
           title="Quick sign-in"
-          subtitle="One tap on the sign-in screen using a device token bound to this browser's fingerprint."
+          description="One tap on the sign-in screen using a device token bound to this browser's fingerprint."
         />
-        <Card className="px-5 py-2 sm:px-6">
+        <Card className="px-4 py-2">
           <div className="flex items-start justify-between gap-4 py-3">
             <div className="flex min-w-0 items-start gap-3">
               <span
@@ -621,9 +647,9 @@ export default function SettingsPage() {
 
       {/* Trusted devices */}
       <section aria-label="Recognised devices">
-        <SectionTitle
+        <GroupLabel
           title="Recognised devices"
-          subtitle="Browsers you have signed in from. We store only a one-way hash — never a raw device fingerprint."
+          description="Browsers you have signed in from. We store only a one-way hash — never a raw device fingerprint."
         />
         <Card>
           {devicesQuery.isLoading ? (
@@ -676,8 +702,12 @@ export default function SettingsPage() {
 
       {/* Password */}
       <section aria-labelledby="password-heading">
-        <SectionTitle title="Password" subtitle="Use at least 12 characters with upper and lower case letters, a number and a symbol." />
-        <Card className="p-5 sm:p-6">
+        <GroupLabel
+          id="password-heading"
+          title="Password"
+          description="Use at least 12 characters with upper and lower case letters, a number and a symbol."
+        />
+        <Card className="p-4">
           <form onSubmit={handlePasswordChange} noValidate className="mx-auto max-w-md space-y-4">
             <div id="password-heading" className="flex items-center gap-3">
               <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-2 text-ink-2">
@@ -768,22 +798,23 @@ export default function SettingsPage() {
 
       {/* Sign out */}
       <section aria-labelledby="session-heading">
-        <SectionTitle
+        <GroupLabel
+          id="session-heading"
           title="Session"
-          subtitle="Signed in on this device. Only one device can be signed in to an account at a time; signing in on another device signs this one out."
+          description="Signed in on this device. Only one device can be signed in to an account at a time; signing in on another device signs this one out."
         />
-        <Card className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
-          <div id="session-heading" className="flex items-center gap-3">
+        <Card className="flex flex-wrap items-center justify-between gap-4 p-4">
+          <div className="flex items-center gap-3">
             <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-2 text-ink-2">
               <Smartphone aria-hidden className="size-5" />
             </span>
             <div>
-              <p className="font-semibold text-ink">{profile.reg_no}</p>
+              <p className="font-mono text-[13px] font-medium text-ink">{profile.reg_no}</p>
               <p className="text-sm text-muted">Signing out also turns off push notifications for this browser.</p>
             </div>
           </div>
           <Button
-            variant="secondary"
+            variant="danger"
             icon={LogOut}
             loading={signingOut}
             onClick={async () => {
