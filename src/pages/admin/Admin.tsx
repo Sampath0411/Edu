@@ -1550,30 +1550,21 @@ function RulesTab() {
             </Notice>
           )}
 
-          <div className="flex items-start justify-between gap-4 rounded-xl border border-line px-3.5 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-ink">OD and medical leave count as present</p>
-              <p className="mt-0.5 text-sm text-muted">
-                When on, approved on-duty and medical absences count as attended in percentages, risk states and exports.
-                When off, they count as missed.
-              </p>
-            </div>
-            <Switch checked={excused} onChange={setExcused} label="OD and medical leave counts as present" />
+          <div className="rounded-xl border border-line px-3.5">
+            <Switch
+              checked={excused}
+              onChange={setExcused}
+              label="OD and medical leave counts as present"
+              description="When on, approved on-duty and medical absences count as attended in percentages, risk states and exports. When off, they count as missed."
+            />
           </div>
 
-          <div className="flex items-start justify-between gap-4 rounded-xl border border-line px-3.5 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-ink">Student session timeout (3 minutes)</p>
-              <p className="mt-0.5 text-sm text-muted">
-                When on, student accounts are signed out automatically 3 minutes after signing in and see a countdown in
-                the app. Turn off to let students stay signed in. Representatives and admins are never signed out by this
-                timer.
-              </p>
-            </div>
+          <div className="rounded-xl border border-line px-3.5">
             <Switch
               checked={timeoutEnabled}
               onChange={setTimeoutEnabled}
-              label="Sign students out after 3 minutes"
+              label="Student session timeout (3 minutes)"
+              description="When on, student accounts are signed out automatically 3 minutes after signing in and see a countdown in the app. Turn off to let students stay signed in. Representatives and admins are never signed out by this timer."
             />
           </div>
 
@@ -1709,14 +1700,6 @@ export default function AdminPage() {
 
           <div className="overflow-x-auto pb-1">
             <SegmentedControl<Tab> label="Admin sections" value={tab} onChange={setTab} options={TAB_OPTIONS} />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="soft" size="md" icon={UserPlus} onClick={() => setTab('students')}>
-              Add student
-            </Button>
-            <Button variant="secondary" size="md" icon={Upload} onClick={() => setTab('import')}>
-              Import CSV
-            </Button>
           </div>
 
           {tab === 'students' ? <StudentsTab key={`students-${activeSection.id}`} section={activeSection} onIssued={handleIssued} /> : null}

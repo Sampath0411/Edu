@@ -1,3 +1,11 @@
+## What's new in 1.2.6
+
+- **Warm-paper and ink palette restored** on web and Android, keeping the redesigned layout, typography, curved pill navigation, swipe-down refresh and all features.
+- **Mobile web layout fixes** - section headings and settings labels stack cleanly on narrow screens, segmented controls no longer wrap or overflow, admin rules switches show descriptions, and CR status buttons stay on one line.
+- **Android CR navigation fix** - all six pill navigation items fit cleanly on narrow screens without clipping, with a compact logo on small devices.
+- **Admin rules save fix (Android)** - saving the "Student session timeout" toggle now updates the form state correctly, so "Unsaved changes" clears immediately and the setting persists.
+- **Clearer sign-out notice** - the Android sign-out dialog now correctly states that signing out turns off local notifications for the device.
+
 ## What's new in 1.2.4
 
 - **In-app install fixed on Xiaomi / MIUI (POCO, Redmi)** - the updater now hands the verified APK to the phone's system installer instead of opening a direct install session, which MIUI was rejecting with "Permission Denied". After installing this release once, future in-app updates install normally.

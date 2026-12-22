@@ -171,7 +171,7 @@ function NotificationBell() {
     >
       <Bell aria-hidden className="size-5" />
       {unread > 0 ? (
-        <span className="tnum absolute -top-0.5 -right-0.5 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-danger px-1 text-[0.6875rem] font-bold text-white dark:text-[#4a0002]">
+        <span className="tnum absolute -top-0.5 -right-0.5 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-danger px-1 text-[0.6875rem] font-bold text-white dark:text-[#2a0c08]">
           {unread > 9 ? '9+' : unread}
         </span>
       ) : null}

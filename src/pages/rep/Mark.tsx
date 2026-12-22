@@ -119,7 +119,7 @@ function MarkPicker({
             title={option.label}
             aria-label={`${option.label} for ${studentName}`}
             className={cx(
-              'inline-flex min-h-11 min-w-[4.25rem] items-center justify-center rounded-lg px-2.5 text-sm font-semibold transition-colors duration-100 disabled:opacity-60',
+              'inline-flex min-h-11 min-w-0 items-center justify-center rounded-lg px-1.5 text-sm font-semibold whitespace-nowrap transition-colors duration-100 disabled:opacity-60 sm:min-w-[4.25rem] sm:px-2.5',
               active ? option.active : 'text-muted hover:bg-surface hover:text-ink',
             )}
           >

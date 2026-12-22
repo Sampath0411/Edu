@@ -101,7 +101,7 @@ function GroupLabel({
   id?: string;
 }) {
   return (
-    <div className="mb-2 flex items-end justify-between gap-3 px-1">
+    <div className="mb-2 flex flex-col gap-2 px-1 sm:flex-row sm:items-end sm:justify-between sm:gap-3">
       <div className="min-w-0">
         <h2 id={id} className="text-xs leading-4 font-semibold text-muted">
           {title}

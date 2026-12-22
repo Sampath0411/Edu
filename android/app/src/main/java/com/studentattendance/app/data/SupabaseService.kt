@@ -299,6 +299,7 @@ class SupabaseService(
         var timezone = defaults.timezone
         var reminder = defaults.dailyReminderTime
         var suspicious = defaults.suspiciousWindowDays
+        var timeoutEnabled = defaults.studentSessionTimeoutEnabled
         val map = rows.associate { it.key to it.value }
         fun primitive(key: String): JsonPrimitive? = (map[key] as? JsonPrimitive)
         primitive("attendance_threshold")?.let { p -> (p.intOrNull ?: p.doubleOrNull?.toInt())?.let { threshold = it } }
@@ -307,7 +308,8 @@ class SupabaseService(
         primitive("timezone")?.let { p -> p.contentOrNull?.takeIf { it.isNotBlank() }?.let { timezone = it } }
         primitive("daily_reminder_time")?.let { p -> p.contentOrNull?.takeIf { it.isNotBlank() }?.let { reminder = it } }
         primitive("suspicious_window_days")?.let { p -> (p.intOrNull ?: p.doubleOrNull?.toInt())?.let { suspicious = it } }
-        return AppSettings(threshold, warning, excused, timezone, reminder, suspicious)
+        primitive("student_session_timeout_enabled")?.let { p -> p.booleanOrNull?.let { timeoutEnabled = it } }
+        return AppSettings(threshold, warning, excused, timezone, reminder, suspicious, timeoutEnabled)
     }
 
     // --- Quick login Edge Function ----------------------------------------

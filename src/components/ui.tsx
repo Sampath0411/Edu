@@ -24,7 +24,7 @@ const buttonVariants: Record<ButtonVariant, string> = {
   primary: 'bg-accent text-accent-ink hover:bg-accent-hover border border-transparent',
   secondary: 'bg-surface text-ink border border-line hover:border-accent hover:text-accent',
   ghost: 'bg-transparent text-ink-2 border border-transparent hover:bg-surface-2 hover:text-ink',
-  danger: 'bg-danger text-white border border-transparent hover:brightness-95 dark:text-[#4a0002]',
+  danger: 'bg-danger text-white border border-transparent hover:brightness-95 dark:text-[#2a0c08]',
   soft: 'bg-accent-soft text-accent border border-transparent hover:brightness-95 dark:hover:brightness-110',
 };
 
@@ -94,7 +94,7 @@ export function Card({ className, children, as: As = 'div' }: { className?: stri
 
 export function SectionTitle({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div className="mb-3 flex items-baseline justify-between gap-3">
+    <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-baseline sm:justify-between">
       <div className="min-w-0">
         <h2 className="text-xl leading-[1.3] font-semibold">{title}</h2>
         {subtitle ? <p className="mt-0.5 text-sm text-muted">{subtitle}</p> : null}
@@ -331,7 +331,7 @@ export function SegmentedControl<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(option.value)}
             className={cx(
-              'inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition-colors',
+              'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg font-semibold whitespace-nowrap transition-colors',
               size === 'sm' ? 'min-h-8 px-2.5 text-xs' : 'min-h-10 px-3.5 text-sm',
               active ? 'bg-surface text-accent' : 'text-muted hover:text-ink',
             )}

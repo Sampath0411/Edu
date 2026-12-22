@@ -3,58 +3,58 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ---------------------------------------------------------------------------
-   Stitch design system — warm paper surfaces, academic teal, flat grouping.
+   Design tokens - warm paper + ink with a teal accent.
    Light is the default; `.dark` on <html> switches palettes.
    --------------------------------------------------------------------------- */
 :root {
   color-scheme: light;
-  --bg: #fef9f1;
-  --bg-tint: #f3ede3;
-  --surface: #ffffff;
-  --surface-2: #f3ede3;
-  --line: #cbc6ba;
-  --line-strong: #7e7a70;
-  --ink: #35322a;
-  --ink-2: #4c483f;
-  --muted: #625f55;
-  --accent: #1c6a66;
-  --accent-hover: #155450;
-  --accent-ink: #e1fffc;
-  --accent-soft: #a8f0ea;
-  --safe: #006d30;
-  --safe-soft: #c5f5ce;
-  --warning: #9b4500;
-  --warning-soft: #ffdbca;
-  --danger: #ba1d1d;
-  --danger-soft: #ffdad6;
-  --neutral: #625f55;
-  --neutral-soft: #e8e2d5;
-  --shadow-color: 28 26 20;
+  --bg: #f5f1e8;
+  --bg-tint: #ede7d9;
+  --surface: #fffdf8;
+  --surface-2: #ebe5d8;
+  --line: #d8d0bf;
+  --line-strong: #b8ae9a;
+  --ink: #17211f;
+  --ink-2: #33403d;
+  --muted: #5a6663;
+  --accent: #0e7268;
+  --accent-hover: #0a5f57;
+  --accent-ink: #ffffff;
+  --accent-soft: #cfe8e3;
+  --safe: #1a7448;
+  --safe-soft: #d5eede;
+  --warning: #8f5205;
+  --warning-soft: #f8e5bf;
+  --danger: #a8241a;
+  --danger-soft: #f8d9d4;
+  --neutral: #5a6663;
+  --neutral-soft: #e6e1d5;
+  --shadow-color: 28 33 31;
 }
 
 .dark {
   color-scheme: dark;
-  --bg: #0f0e0a;
-  --bg-tint: #15130e;
-  --surface: #1b1a13;
-  --surface-2: #28261e;
-  --line: #4b483f;
-  --line-strong: #79756b;
-  --ink: #ebe5d8;
-  --ink-2: #c9c3b6;
-  --muted: #afab9f;
-  --accent: #9bd0cc;
-  --accent-hover: #b8ede9;
-  --accent-ink: #0d4845;
-  --accent-soft: #255b58;
-  --safe: #79db8d;
-  --safe-soft: #005323;
-  --warning: #ffb68e;
-  --warning-soft: #763300;
-  --danger: #ff7164;
-  --danger-soft: #7a1215;
-  --neutral: #afab9f;
-  --neutral-soft: #28261e;
+  --bg: #0e1413;
+  --bg-tint: #121a19;
+  --surface: #16201e;
+  --surface-2: #1e2a28;
+  --line: #2b3936;
+  --line-strong: #3f5050;
+  --ink: #eef1ea;
+  --ink-2: #cfd7d2;
+  --muted: #9eaeaa;
+  --accent: #4cc4b4;
+  --accent-hover: #6dd3c5;
+  --accent-ink: #062220;
+  --accent-soft: #123a36;
+  --safe: #6fd49d;
+  --safe-soft: #133424;
+  --warning: #f2b755;
+  --warning-soft: #3a2a0f;
+  --danger: #ff9182;
+  --danger-soft: #421c17;
+  --neutral: #9eaeaa;
+  --neutral-soft: #22302d;
   --shadow-color: 0 0 0;
 }
 

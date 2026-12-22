@@ -570,7 +570,7 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
                 description = "You will need to sign in again. Local notifications stop until you sign back in.",
                 content = {
                     Notice(
-                        "Signing out also turns off quick sign-in on this device.",
+                        "Signing out also turns off local notifications for this device.",
                         tone = "neutral",
                     )
                 },

@@ -24,7 +24,7 @@ export function StudentQrCard({ profile }: { profile: Profile }) {
       width: 440,
       margin: 2,
       errorCorrectionLevel: 'M',
-      color: { dark: '#35322a', light: '#ffffff' },
+      color: { dark: '#17211f', light: '#ffffff' },
     })
       .then((url) => {
         if (!cancelled) setQr({ payload, dataUrl: url, failed: false });

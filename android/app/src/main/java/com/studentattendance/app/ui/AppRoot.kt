@@ -68,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -256,6 +257,7 @@ fun SessionTimerChip(deadline: Long?) {
 private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
     val c = AppTheme.colors
     val context = LocalContext.current
+    val narrowTopBar = LocalConfiguration.current.screenWidthDp < 380
     val online = rememberOnline()
     val nav = rememberNavController()
     val refreshScope = rememberCoroutineScope()
@@ -325,7 +327,7 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)),
             ) {
-                Logo(compact = false)
+                Logo(compact = narrowTopBar)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SessionTimerChip(state.sessionDeadline)
@@ -423,7 +425,7 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
                     items.forEach { item ->
                         val active = currentRoute == item.route
                         val weight by animateFloatAsState(
-                            targetValue = if (active) 2.1f else 1f,
+                            targetValue = if (active) 2.4f else 1f,
                             animationSpec = tween(durationMillis = 220),
                             label = "navItemWeight",
                         )
@@ -432,7 +434,7 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
                                 .weight(weight)
                                 .clip(RoundedCornerShape(26.dp))
                                 .clickable { go(item.route) }
-                                .padding(vertical = 4.dp, horizontal = 2.dp),
+                                .padding(vertical = 4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Row(
@@ -440,7 +442,7 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(if (active) c.accent else Color.Transparent)
                                     .padding(
-                                        horizontal = if (active) 11.dp else 15.dp,
+                                        horizontal = if (active) 10.dp else 7.dp,
                                         vertical = 7.dp,
                                     ),
                                 verticalAlignment = Alignment.CenterVertically,
