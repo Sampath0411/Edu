@@ -9,126 +9,320 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Student Attendance</title>
     <style>
-      /* Startup splash: inline so it paints before React and works offline in the PWA shell. */
+      /* Startup splash: inline so it paints before React and works offline in the PWA shell.
+         Mirrors the Android cold-start title card: gradient wordmark sweep, bright panel
+         flip to ink, then the centred gradient lockup with badge, tagline and loading dots. */
       #app-splash {
+        --base-font: 40px;
+        --giant: 1.7;
+        --panel: 1.53;
+        --badge-shift: 92px;
+        --tagline-shift: 69px;
+        --dots-shift: 103px;
         position: fixed;
         inset: 0;
         z-index: 9999;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 14px;
-        background: #f5f1e8;
-        color: #13201e;
-        pointer-events: none;
+        overflow: hidden;
+        isolation: isolate;
+        background:
+          radial-gradient(circle at 86% 14%, rgba(84, 222, 209, 0.27) 0%, rgba(84, 222, 209, 0.09) 28%, transparent 60%),
+          radial-gradient(circle at 12% 86%, rgba(92, 116, 255, 0.24) 0%, rgba(92, 116, 255, 0.08) 28%, transparent 60%),
+          linear-gradient(180deg, #07131c 0%, #0a1a26 50%, #040c13 100%);
+        color: #d5e4e4;
+        pointer-events: auto;
+        user-select: none;
+        -webkit-user-select: none;
         opacity: 1;
-        transition: opacity 280ms ease;
-      }
-      #app-splash[data-theme='dark'] {
-        background: #0e1413;
-        color: #eef5f3;
-      }
-      #app-splash[data-theme='liquid-glass'] {
-        background: radial-gradient(circle at 80% 10%, #115a63 0%, transparent 45%), radial-gradient(circle at 15% 90%, #2a2f6d 0%, transparent 45%), #07131c;
-        color: #f4fbff;
-      }
-      #app-splash[data-theme='liquid-glass'] .app-splash-mark {
-        background: rgba(255, 255, 255, 0.12);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 18px 40px -18px rgba(0, 0, 0, 0.6);
-      }
-      @media (prefers-color-scheme: dark) {
-        #app-splash:not([data-theme='light']):not([data-theme='liquid-glass']) {
-          background: #0e1413;
-          color: #eef5f3;
-        }
+        transition: opacity 320ms ease;
       }
       #app-splash.is-hiding {
         opacity: 0;
       }
-      .app-splash-mark {
+      .splash-wordmark {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        z-index: 1;
+        margin: 0;
+        width: max-content;
+        text-align: center;
+        font-family: 'Red Hat Display Variable', 'Red Hat Display', ui-sans-serif, system-ui, sans-serif;
+        font-weight: 700;
+        font-size: var(--base-font);
+        line-height: 1.02;
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+        transform-origin: center center;
+        will-change: transform, opacity;
+        opacity: 0;
+        animation:
+          splash-wordmark-in 140ms linear both,
+          splash-wordmark-move 1900ms linear both;
+      }
+      .splash-wordmark span {
+        display: block;
+      }
+      .splash-wordmark--gradient {
+        background: linear-gradient(180deg, #54ded1 0%, #7db5ff 33%, #c9b5ff 66%, #fff2d8 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        -webkit-text-fill-color: transparent;
+      }
+      .splash-wordmark--ink {
+        color: #06121c;
+        -webkit-text-fill-color: #06121c;
+      }
+      .splash-panel {
+        position: absolute;
+        inset: -2px;
+        z-index: 2;
+        background: linear-gradient(180deg, #1560d8 0%, #4f86ff 24%, #9bb7ff 50%, #d9c4ff 75%, #fff2d8 100%);
+        opacity: 0;
+        transform: scale(1.05);
+        will-change: transform, opacity;
+        animation: splash-panel 1900ms linear both;
+      }
+      .splash-badge {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        z-index: 3;
         display: grid;
         place-items: center;
-        width: 76px;
-        height: 76px;
-        border-radius: 22px;
-        background: #0e7268;
-        box-shadow: 0 18px 40px -18px rgba(14, 114, 104, 0.75);
-        animation:
-          app-splash-pop 560ms cubic-bezier(0.22, 1.2, 0.36, 1) both,
-          app-splash-pulse 760ms ease-out 140ms 1 both;
+        width: 72px;
+        height: 72px;
+        transform: translate(-50%, -50%) translateY(calc(-1 * var(--badge-shift)));
+        opacity: 0;
+        animation: splash-badge-fade 220ms linear 1480ms both;
       }
-      .app-splash-mark svg {
-        width: 40px;
-        height: 40px;
+      .splash-badge::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(84, 222, 209, 0.4) 0%, rgba(84, 222, 209, 0.13) 45%, rgba(84, 222, 209, 0) 72%);
       }
-      .app-splash-name {
-        font-family: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
-        font-size: 1.25rem;
-        font-weight: 700;
-        letter-spacing: -0.02em;
-        line-height: 1.2;
-        animation: app-splash-rise 520ms ease-out 110ms both;
+      .splash-badge-core {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 56px;
+        height: 56px;
+        border-radius: 18px;
+        background: linear-gradient(135deg, #67e7d9 0%, #6ba7f7 100%);
+        transform: scale(0.55);
+        animation: splash-badge-pop 420ms linear 1480ms both;
       }
-      @keyframes app-splash-pop {
-        0% {
+      .splash-badge-core svg {
+        width: 31px;
+        height: 31px;
+      }
+      .splash-tagline {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        z-index: 3;
+        font-family: 'Commissioner Variable', 'Commissioner', ui-sans-serif, system-ui, sans-serif;
+        font-weight: 500;
+        font-size: 14px;
+        line-height: 20px;
+        letter-spacing: 0.2px;
+        color: #d5e4e4;
+        white-space: nowrap;
+        opacity: 0;
+        transform: translate(-50%, -50%) translateY(calc(var(--tagline-shift) + 18px));
+        animation: splash-tagline-in 360ms cubic-bezier(0.2, 1, 0.3, 1) 1560ms both;
+      }
+      .splash-dots {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        z-index: 3;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        opacity: 0;
+        transform: translate(-50%, -50%) translateY(calc(var(--dots-shift) + 18px));
+        animation: splash-dots-in 360ms cubic-bezier(0.2, 1, 0.3, 1) 1560ms both;
+      }
+      .splash-dots i {
+        display: block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #54ded1;
+        opacity: 0.25;
+        transform: scale(0.85);
+        animation: splash-dot 620ms linear infinite alternate;
+      }
+      .splash-dots i:nth-child(2) {
+        animation-delay: 140ms;
+      }
+      .splash-dots i:nth-child(3) {
+        animation-delay: 280ms;
+      }
+      @keyframes splash-wordmark-in {
+        from {
           opacity: 0;
-          transform: scale(0.72);
         }
-        55% {
+        to {
           opacity: 1;
-          transform: scale(1.06);
         }
-        78% {
-          transform: scale(0.98);
+      }
+      @keyframes splash-wordmark-move {
+        0% {
+          transform: translate(-50%, -50%) translateX(-70vw) scale(calc(var(--giant) * 1.42));
+          animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        39% {
+          transform: translate(-50%, -50%) translateX(0) scale(var(--giant));
+          animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        61% {
+          transform: translate(-50%, -50%) translateX(5vw) scale(var(--panel));
+          animation-timing-function: linear;
+        }
+        66% {
+          transform: translate(-50%, -50%) translateX(5vw) scale(var(--panel));
+          animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
         }
         100% {
+          transform: translate(-50%, -50%) translateX(0) scale(1);
+        }
+      }
+      @keyframes splash-panel {
+        0%,
+        38.9% {
+          opacity: 0;
+          transform: scale(1.05);
+          animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        52.6% {
+          opacity: 1;
+          transform: scale(1);
+          animation-timing-function: linear;
+        }
+        66.3% {
+          opacity: 1;
+          transform: scale(1);
+          animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        89.5%,
+        100% {
+          opacity: 0;
+          transform: scale(1.05);
+        }
+      }
+      @keyframes splash-badge-fade {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+      @keyframes splash-badge-pop {
+        0% {
+          transform: scale(0.55);
+        }
+        58% {
+          transform: scale(1.07);
+        }
+        80% {
+          transform: scale(0.975);
+        }
+        100% {
+          transform: scale(1);
+        }
+      }
+      @keyframes splash-tagline-in {
+        0% {
+          opacity: 0;
+          transform: translate(-50%, -50%) translateY(calc(var(--tagline-shift) + 18px));
+        }
+        100% {
+          opacity: 1;
+          transform: translate(-50%, -50%) translateY(var(--tagline-shift));
+        }
+      }
+      @keyframes splash-dots-in {
+        0% {
+          opacity: 0;
+          transform: translate(-50%, -50%) translateY(calc(var(--dots-shift) + 18px));
+        }
+        100% {
+          opacity: 1;
+          transform: translate(-50%, -50%) translateY(var(--dots-shift));
+        }
+      }
+      @keyframes splash-dot {
+        from {
+          opacity: 0.25;
+          transform: scale(0.85);
+        }
+        to {
           opacity: 1;
           transform: scale(1);
         }
       }
-      @keyframes app-splash-pulse {
-        0%,
-        100% {
-          box-shadow:
-            0 18px 40px -18px rgba(14, 114, 104, 0.75),
-            0 0 0 0 rgba(14, 114, 104, 0.35);
-        }
-        50% {
-          box-shadow:
-            0 18px 40px -18px rgba(14, 114, 104, 0.75),
-            0 0 0 14px rgba(14, 114, 104, 0);
-        }
-      }
-      @keyframes app-splash-rise {
-        from {
-          opacity: 0;
-          transform: translateY(10px);
-        }
-        to {
-          opacity: 1;
-          transform: translateY(0);
-        }
-      }
       @media (prefers-reduced-motion: reduce) {
         #app-splash {
-          transition-duration: 100ms;
+          transition-duration: 120ms;
         }
-        .app-splash-mark,
-        .app-splash-name {
+        .splash-wordmark {
           animation: none;
+          opacity: 1;
+          transform: translate(-50%, -50%) scale(1);
+        }
+        .splash-panel {
+          display: none;
+        }
+        .splash-badge {
+          animation: none;
+          opacity: 1;
+        }
+        .splash-badge-core {
+          animation: none;
+          transform: none;
+        }
+        .splash-tagline {
+          animation: none;
+          opacity: 1;
+          transform: translate(-50%, -50%) translateY(var(--tagline-shift));
+        }
+        .splash-dots {
+          animation: none;
+          opacity: 1;
+          transform: translate(-50%, -50%) translateY(var(--dots-shift));
+        }
+        .splash-dots i {
+          animation: none;
+          opacity: 0.85;
+          transform: none;
         }
       }
     </style>
   </head>
   <body>
     <div id="app-splash" role="status" aria-label="Opening Student Attendance">
-      <div class="app-splash-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M5 12.5l4.5 4.5L19 7.5" />
-        </svg>
+      <div class="splash-wordmark splash-wordmark--gradient" aria-hidden="true">
+        <span>Student</span><span>Attendance</span>
       </div>
-      <div class="app-splash-name" aria-hidden="true">Student Attendance</div>
+      <div class="splash-panel" aria-hidden="true">
+        <div class="splash-wordmark splash-wordmark--ink">
+          <span>Student</span><span>Attendance</span>
+        </div>
+      </div>
+      <div class="splash-badge" aria-hidden="true">
+        <span class="splash-badge-core">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#06121c" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+        </span>
+      </div>
+      <div class="splash-tagline" aria-hidden="true">Know where you stand.</div>
+      <div class="splash-dots" aria-hidden="true"><i></i><i></i><i></i></div>
     </div>
     <div id="root"></div>
     <script>
@@ -138,23 +332,37 @@
           window.__appReady = function () {};
           return;
         }
-        try {
-          var pref = window.localStorage.getItem('student-attendance-theme');
-          if (pref === 'light' || pref === 'dark' || pref === 'liquid-glass') el.setAttribute('data-theme', pref);
-        } catch (e) {
-          /* storage unavailable: follow system theme */
+        function layout() {
+          var w = window.innerWidth || 390;
+          var base = Math.min(46, Math.max(32, w * 0.105));
+          // Keep the oversized "Attendance" line inside the screen so no letters clip.
+          var fit = (w * 0.9) / (base * 5.06);
+          var giant = Math.max(1.25, Math.min(1.72, fit));
+          var panel = Math.max(1.25, giant * 0.9);
+          var wordHeight = base * 2.04;
+          el.style.setProperty('--base-font', base.toFixed(2) + 'px');
+          el.style.setProperty('--giant', giant.toFixed(4));
+          el.style.setProperty('--panel', panel.toFixed(4));
+          el.style.setProperty('--badge-shift', (wordHeight / 2 + 52).toFixed(2) + 'px');
+          el.style.setProperty('--tagline-shift', (wordHeight / 2 + 28).toFixed(2) + 'px');
+          el.style.setProperty('--dots-shift', (wordHeight / 2 + 62).toFixed(2) + 'px');
         }
+        layout();
+        window.addEventListener('resize', layout);
+
         var started = Date.now();
-        var minShow = 650;
+        var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var minShow = reduced ? 400 : 2200;
         var hidden = false;
         var reactMounted = false;
         function dismiss() {
           if (hidden) return;
           hidden = true;
+          window.removeEventListener('resize', layout);
           el.classList.add('is-hiding');
           window.setTimeout(function () {
             if (el && el.parentNode) el.parentNode.removeChild(el);
-          }, 320);
+          }, 360);
         }
         function waitForScreen() {
           if (hidden) return;
@@ -175,7 +383,7 @@
         // Safety net: never leave the splash over the app if React fails to boot.
         window.setTimeout(function () {
           if (!hidden && el) dismiss();
-        }, 6000);
+        }, 8000);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

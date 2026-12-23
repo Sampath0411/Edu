@@ -36,8 +36,15 @@ function watchPage(page: Page, problems: PageProblem[]) {
   });
 }
 
+async function waitForSplash(page: Page) {
+  // The inline startup animation holds the screen for ~2.2 s (shorter with
+  // reduced motion) before fading out and removing itself.
+  await page.locator('#app-splash').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined);
+}
+
 async function settle(page: Page) {
   await page.locator('h1').first().waitFor({ state: 'visible', timeout: 30_000 });
+  await waitForSplash(page);
   // Wait for loading skeletons and in-flight Supabase reads to finish.
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
   await page
@@ -62,6 +69,7 @@ async function shot(page: Page, name: string) {
 async function signIn(page: Page, regNo: string, password: string) {
   await page.goto('/login');
   await page.locator('#regno').waitFor({ state: 'visible', timeout: 30_000 });
+  await waitForSplash(page);
   await page.fill('#regno', regNo);
   await page.fill('#password', password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -93,6 +101,7 @@ test.describe('web smoke (read-only)', () => {
 
     await page.goto('/login');
     await page.locator('#regno').waitFor({ state: 'visible', timeout: 30_000 });
+    await waitForSplash(page);
     await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
     await page.waitForTimeout(700);
     await shot(page, '01_login_dark.png');
