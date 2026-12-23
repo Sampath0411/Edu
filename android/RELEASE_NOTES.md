@@ -1,3 +1,7 @@
+## What's new in 1.2.9
+
+- **Polished startup animation** - the gradient "Student Attendance" wordmark and bright panel phase now stay fully visible on every screen size with no clipped letters, and the panel crossfades cleanly back to the dark gradient lockup without a dark ghost frame.
+
 ## What's new in 1.2.8
 
 - **New cinematic startup animation** - the app now opens with a dark title-card animation: the giant gradient "Student Attendance" wordmark sweeps in, flips over a bright gradient panel, then shrinks into a centred gradient lockup with the app badge, tagline and loading dots.

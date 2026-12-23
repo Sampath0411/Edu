@@ -115,6 +115,11 @@ fun StartupSplash(modifier: Modifier = Modifier) {
         val baseFontSize = (maxWidth.value * 0.105f).coerceIn(32f, 46f).sp
         val baseFontDp = with(density) { baseFontSize.toDp() }
         val wordHeightDp = baseFontDp * 2.04f
+        // Keep the oversized "Attendance" line inside the screen so no letters clip.
+        val measuredWidthFactor = 5.06f
+        val fitScale = (maxWidth.value * 0.90f) / (baseFontDp.value * measuredWidthFactor)
+        val giantScale = minOf(1.72f, fitScale).coerceAtLeast(1.25f)
+        val panelScale = (giantScale * 0.90f).coerceAtLeast(1.25f)
         val badgeShift = with(density) { (wordHeightDp / 2 + 16.dp + 36.dp).toPx() }
         val taglineShift = with(density) { (wordHeightDp / 2 + 18.dp + 10.dp).toPx() }
         val dotsShift = with(density) { (wordHeightDp / 2 + 62.dp).toPx() }
@@ -122,23 +127,22 @@ fun StartupSplash(modifier: Modifier = Modifier) {
         val gradientBrush = remember { Brush.verticalGradient(SplashWordmarkColors) }
         val panelBrush = remember { Brush.verticalGradient(SplashPanelColors) }
 
-        val wordScale = remember { Animatable(2.95f) }
-        val wordTx = remember(widthPx) { Animatable(-widthPx * 0.72f) }
+        val wordScale = remember { Animatable(giantScale * 1.42f) }
+        val wordTx = remember(widthPx) { Animatable(-widthPx * 0.70f) }
         val wordAlpha = remember { Animatable(0f) }
-        val backdropAlpha = remember { Animatable(0f) }
-        val inkAlpha = remember { Animatable(0f) }
+        val panelAlpha = remember { Animatable(0f) }
         val badgeAlpha = remember { Animatable(0f) }
         val badgeScale = remember { Animatable(0.55f) }
         val footerAlpha = remember { Animatable(0f) }
         val footerTy = remember { Animatable(18f) }
 
-        LaunchedEffect(widthPx) {
+        LaunchedEffect(widthPx, giantScale, panelScale) {
             coroutineScope {
                 // 1. Giant gradient wordmark sweeps in from the left.
                 launch { wordAlpha.animateTo(1f, tween(durationMillis = 140, easing = LinearEasing)) }
                 launch {
                     wordScale.animateTo(
-                        2.35f,
+                        giantScale,
                         tween(durationMillis = 760, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)),
                     )
                 }
@@ -149,41 +153,36 @@ fun StartupSplash(modifier: Modifier = Modifier) {
                     )
                 }
 
-                // 2. Gradient backdrop sweeps up; wordmark flips to dark ink and drifts.
+                // 2. Gradient panel sweeps up; wordmark flips to dark ink and drifts.
                 launch {
                     delay(740)
-                    launch { backdropAlpha.animateTo(1f, tween(durationMillis = 280, easing = FastOutSlowInEasing)) }
-                    launch { inkAlpha.animateTo(1f, tween(durationMillis = 240, easing = LinearEasing)) }
-                    launch { wordScale.animateTo(2.56f, tween(durationMillis = 420, easing = FastOutSlowInEasing)) }
+                    launch { panelAlpha.animateTo(1f, tween(durationMillis = 260, easing = FastOutSlowInEasing)) }
+                    launch { wordScale.animateTo(panelScale, tween(durationMillis = 420, easing = FastOutSlowInEasing)) }
                     launch {
                         wordTx.animateTo(
-                            widthPx * 0.14f,
+                            widthPx * 0.05f,
                             tween(durationMillis = 420, easing = FastOutSlowInEasing),
                         )
                     }
                 }
 
-                // 3. Backdrop fades, ink flips back to the gradient and the name shrinks home.
+                // 3. Panel and its ink wordmark crossfade away together while the name shrinks home.
                 launch {
-                    delay(1160)
+                    delay(1260)
                     val shrink = tween<Float>(durationMillis = 640, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f))
                     launch { wordScale.animateTo(1f, shrink) }
                     launch { wordTx.animateTo(0f, shrink) }
-                    launch { backdropAlpha.animateTo(0f, tween(durationMillis = 460, easing = FastOutSlowInEasing)) }
-                    launch {
-                        delay(60)
-                        inkAlpha.animateTo(0f, tween(durationMillis = 380, easing = LinearEasing))
-                    }
+                    launch { panelAlpha.animateTo(0f, tween(durationMillis = 440, easing = FastOutSlowInEasing)) }
                 }
 
                 // 4. Badge, tagline and loading dots settle into the final lockup.
                 launch {
-                    delay(1440)
+                    delay(1480)
                     badgeAlpha.animateTo(1f, tween(durationMillis = 220, easing = LinearEasing))
                     badgeScale.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 340f))
                 }
                 launch {
-                    delay(1530)
+                    delay(1560)
                     footerAlpha.animateTo(1f, tween(durationMillis = 300, easing = LinearEasing))
                     footerTy.animateTo(
                         0f,
@@ -224,21 +223,8 @@ fun StartupSplash(modifier: Modifier = Modifier) {
             )
         }
 
-        // Bright gradient panel from the reference intro.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    alpha = backdropAlpha.value
-                    val s = 1.05f - 0.05f * backdropAlpha.value
-                    scaleX = s
-                    scaleY = s
-                }
-                .background(panelBrush),
-        )
-
-        // Shared wordmark transform: gradient base + dark-ink overlay for the panel phase.
-        val wordTransform: Modifier = Modifier.graphicsLayer {
+        // Shared wordmark transform for the gradient base and the dark-ink panel copy.
+        val gradientWordTransform: Modifier = Modifier.graphicsLayer {
             alpha = wordAlpha.value
             scaleX = wordScale.value
             scaleY = wordScale.value
@@ -247,18 +233,34 @@ fun StartupSplash(modifier: Modifier = Modifier) {
         SplashWordmark(
             fontSize = baseFontSize,
             brush = gradientBrush,
-            modifier = wordTransform,
+            modifier = gradientWordTransform,
         )
-        SplashWordmark(
-            fontSize = baseFontSize,
-            color = SplashInk,
-            modifier = Modifier.graphicsLayer {
-                alpha = wordAlpha.value * inkAlpha.value
-                scaleX = wordScale.value
-                scaleY = wordScale.value
-                translationX = wordTx.value
-            },
-        )
+
+        // Bright gradient panel from the reference intro. The dark-ink wordmark
+        // lives inside this layer so panel and ink crossfade away together,
+        // never leaving dark text on the dark background.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = panelAlpha.value
+                    val s = 1.05f - 0.05f * panelAlpha.value
+                    scaleX = s
+                    scaleY = s
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(panelBrush),
+            )
+            SplashWordmark(
+                fontSize = baseFontSize,
+                color = SplashInk,
+                modifier = gradientWordTransform,
+            )
+        }
 
         // App badge above the final wordmark.
         Box(
