@@ -35,17 +35,7 @@ class NotificationPollWorker(appContext: Context, params: WorkerParameters) : Co
         val userId = store.userId ?: return Result.success()
         return try {
             container.service.accessToken()
-            val all = container.attendanceApi.fetchNotifications().filter { it.profileId == userId || it.profileId.isBlank() }
-            val known = store.seenNotificationIds
-            val firstRun = !store.notificationPollInitialized
-            if (!firstRun) {
-                val fresh = all.filter { it.id !in known && it.readAt == null }.sortedBy { it.createdAt }
-                fresh.forEach { postAlert(applicationContext, it) }
-            }
-            val orderedIds = all.map { it.id }
-            val merged = (orderedIds + known.filter { it !in orderedIds }).take(200).toSet()
-            store.seenNotificationIds = merged
-            store.notificationPollInitialized = true
+            NotificationSync.sync(applicationContext, container.attendanceApi, store, userId, notifyNew = true)
             Result.success()
         } catch (_: Throwable) {
             Result.retry()
@@ -107,9 +97,10 @@ private fun canNotify(context: Context): Boolean {
     return true
 }
 
-private fun contentIntent(context: Context): PendingIntent {
+private fun contentIntent(context: Context, link: String? = null): PendingIntent {
     val intent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra(MainActivity.EXTRA_NOTIFICATION_LINK, link?.takeIf { it.isNotBlank() } ?: "/notifications")
     }
     return PendingIntent.getActivity(
         context,
@@ -119,16 +110,36 @@ private fun contentIntent(context: Context): PendingIntent {
     )
 }
 
-private fun postAlert(context: Context, item: NotificationItem) {
+private fun alertIntent(context: Context, link: String?): PendingIntent {
+    val intent = Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra(MainActivity.EXTRA_NOTIFICATION_LINK, link?.takeIf { it.isNotBlank() } ?: "/notifications")
+    }
+    val requestCode = (link ?: "/notifications").hashCode()
+    return PendingIntent.getActivity(
+        context,
+        requestCode,
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+}
+
+internal fun postAlert(context: Context, item: NotificationItem) {
     if (!canNotify(context)) return
+    val link = item.link?.takeIf { it.isNotBlank() } ?: "/notifications"
     val builder = NotificationCompat.Builder(context, StudentAttendanceApp.ALERT_CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_stat_notify)
         .setContentTitle(item.title.ifBlank { "Student Attendance" })
         .setContentText(item.body)
         .setStyle(NotificationCompat.BigTextStyle().bigText(item.body))
         .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setWhen(System.currentTimeMillis())
+        .setShowWhen(true)
+        .setOnlyAlertOnce(false)
         .setAutoCancel(true)
-        .setContentIntent(contentIntent(context))
+        .setContentIntent(alertIntent(context, link))
     try {
         NotificationManagerCompat.from(context).notify(item.id.hashCode(), builder.build())
     } catch (_: SecurityException) {

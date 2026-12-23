@@ -1,0 +1,45 @@
+/* React Bits SpotlightCard (https://reactbits.dev/components/spotlight-card)
+   adapted to the app's card tokens and liquid-glass surfaces. */
+.spotlight-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 0;
+  border-radius: var(--radius-card);
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+
+.spotlight-card__light,
+.spotlight-card__grain,
+.spotlight-card__edge {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.spotlight-card__light,
+.spotlight-card__grain {
+  z-index: -1;
+  opacity: 0;
+}
+
+.spotlight-card__grain {
+  background-size: 160px 160px;
+  mix-blend-mode: overlay;
+}
+
+.spotlight-card__edge {
+  z-index: 1;
+  padding: 1px;
+  opacity: 0;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}

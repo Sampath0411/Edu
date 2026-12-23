@@ -84,6 +84,9 @@ class SessionStore(context: Context) {
             .remove("expires_at")
             .remove("user_id")
             .remove("user_email")
+            .remove("seen_notifications")
+            .remove("notif_poll_initialized")
+            .remove("notif_poll_user")
             .apply()
     }
 
@@ -181,6 +184,10 @@ class SessionStore(context: Context) {
     var notificationPollInitialized: Boolean
         get() = prefs.getBoolean("notif_poll_initialized", false)
         set(value) = prefs.edit().putBoolean("notif_poll_initialized", value).apply()
+
+    var notificationPollUserId: String?
+        get() = prefs.getString("notif_poll_user", null)
+        set(value) = prefs.edit().putString("notif_poll_user", value).apply()
 
     var lastUnreadCount: Int
         get() = prefs.getInt("last_unread_count", 0)

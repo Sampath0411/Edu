@@ -69,12 +69,13 @@ Deno.serve(async (req) => {
     const vapidPublic = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
     const vapidPrivate = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
     const vapidSubject = Deno.env.get('VAPID_SUBJECT') ?? 'mailto:admin@student-attendance.local';
-    const pushReady = Boolean(vapidPublic && vapidPrivate);
+    let pushReady = Boolean(vapidPublic && vapidPrivate);
     if (pushReady) {
       try {
         webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
       } catch (error) {
-        console.warn('notify-dispatch: invalid VAPID configuration', error instanceof Error ? error.message : error);
+        pushReady = false;
+        console.error('notify-dispatch: invalid VAPID configuration', error instanceof Error ? error.message : error);
       }
     }
 

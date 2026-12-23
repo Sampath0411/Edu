@@ -32,6 +32,8 @@ import { useToast } from '../../components/overlays';
 import { useSection, useSectionReport, useSections } from '../../hooks/queries';
 import { errorMessage } from '../../lib/api';
 import { attendancePercentRounded, formatPercent, riskState } from '../../lib/attendance';
+import CountUp from '../../components/reactbits/CountUp';
+import SpotlightCard from '../../components/reactbits/SpotlightCard';
 import { addDays, formatDate, isValidIsoDate, todayIn } from '../../lib/dates';
 import { exportReportExcel, exportReportPdf } from '../../lib/exports';
 import type { Thresholds } from '../../lib/attendance';
@@ -363,26 +365,34 @@ export default function ReportsPage() {
         <>
           {/* Summary */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Card className="p-3.5">
+            <SpotlightCard className="p-3.5" spotlightSize={220} intensity={0.15}>
               <p className="text-xs leading-4 font-semibold text-muted">Section average</p>
               <p className={cx('tnum mt-1 font-display text-2xl leading-[30px] font-bold', riskTextClass(totals.overallState))}>
-                {formatPercent(totals.percent)}
+                {totals.percent === null ? (
+                  formatPercent(null)
+                ) : (
+                  <CountUp to={totals.percent} suffix="%" decimals={Number.isInteger(totals.percent) ? 0 : 1} duration={1.2} />
+                )}
               </p>
               <div className="mt-2">
                 <RiskPill state={totals.overallState} percent={totals.percent} size="sm" />
               </div>
-            </Card>
-            <Card className="p-3.5">
+            </SpotlightCard>
+            <SpotlightCard className="p-3.5" spotlightSize={220} intensity={0.15}>
               <p className="text-xs leading-4 font-semibold text-muted">Classes held</p>
-              <p className="tnum mt-1 font-display text-2xl leading-[30px] font-bold text-ink">{totals.heldClasses}</p>
+              <p className="tnum mt-1 font-display text-2xl leading-[30px] font-bold text-ink">
+                <CountUp to={totals.heldClasses} duration={1.1} />
+              </p>
               <p className="mt-1.5 text-xs text-muted">across {report.subjects.length} subjects</p>
-            </Card>
-            <Card className="p-3.5">
+            </SpotlightCard>
+            <SpotlightCard className="p-3.5" spotlightSize={220} intensity={0.15}>
               <p className="text-xs leading-4 font-semibold text-muted">Students</p>
-              <p className="tnum mt-1 font-display text-2xl leading-[30px] font-bold text-ink">{report.students.length}</p>
+              <p className="tnum mt-1 font-display text-2xl leading-[30px] font-bold text-ink">
+                <CountUp to={report.students.length} duration={1.1} />
+              </p>
               <p className="mt-1.5 text-xs text-muted">{totals.attended} of {totals.total} marks counted</p>
-            </Card>
-            <Card className="p-3.5">
+            </SpotlightCard>
+            <SpotlightCard className="p-3.5" spotlightSize={220} intensity={0.15}>
               <p className="text-xs leading-4 font-semibold text-muted">Below {report.warning_threshold}%</p>
               <p
                 className={cx(
@@ -390,12 +400,12 @@ export default function ReportsPage() {
                   totals.atRisk + totals.onWatch > 0 ? 'text-danger' : 'text-safe',
                 )}
               >
-                {totals.atRisk + totals.onWatch}
+                <CountUp to={totals.atRisk + totals.onWatch} duration={1.1} />
               </p>
               <p className="mt-1.5 text-xs text-muted">
                 {totals.atRisk} at risk (&lt;{report.threshold}%) · {totals.onWatch} on warning
               </p>
-            </Card>
+            </SpotlightCard>
           </div>
 
           <p className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm text-muted">

@@ -1,6 +1,7 @@
 package com.studentattendance.app.ui
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.studentattendance.app.AppContainer
@@ -13,6 +14,7 @@ import com.studentattendance.app.data.Profile
 import com.studentattendance.app.data.SessionStore
 import com.studentattendance.app.data.StoredQuickLogin
 import com.studentattendance.app.data.SupabaseService
+import com.studentattendance.app.notifications.NotificationSync
 import com.studentattendance.app.util.STUDENT_SESSION_MS
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.formatRegNo
@@ -622,12 +624,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun handleNotificationIntent(intent: Intent?) {
+        val link = intent?.getStringExtra(com.studentattendance.app.MainActivity.EXTRA_NOTIFICATION_LINK) ?: return
+        _state.update { it.copy(pendingNotificationLink = link) }
+    }
+
+    fun consumePendingNotificationLink() {
+        _state.update { it.copy(pendingNotificationLink = null) }
+    }
+
     suspend fun refreshUnreadCount() {
-        if (_state.value.profile == null) return
+        val profile = _state.value.profile ?: return
+        val userId = store.userId ?: profile.id
         try {
-            val count = withContext(Dispatchers.IO) {
-                api.fetchNotifications().count { it.readAt == null }
-            }
+            val count = NotificationSync.sync(getApplication(), api, store, userId, notifyNew = true)
             _state.update { it.copy(unreadCount = count) }
         } catch (_: Throwable) {
         }

@@ -109,6 +109,7 @@ import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
 import com.studentattendance.app.ui.theme.MonoFont
+import com.studentattendance.app.ui.theme.appBackground
 import com.studentattendance.app.update.UpdateBannerHost
 import com.studentattendance.app.util.formatSessionRemaining
 import kotlinx.coroutines.Dispatchers
@@ -311,12 +312,26 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(c.bg)) {
+    // Open the route carried by a tapped system notification (or Alerts by default).
+    LaunchedEffect(state.pendingNotificationLink, state.profile?.id) {
+        val link = state.pendingNotificationLink ?: return@LaunchedEffect
+        val roleValue = state.profile?.role
+        val target = resolveNativeRoute(link, roleValue) ?: "notifications"
+        if (target != currentRoute) {
+            nav.navigate(target) {
+                popUpTo(home)
+                launchSingleTop = true
+            }
+        }
+        vm.consumePendingNotificationLink()
+    }
+
+    Column(Modifier.fillMaxSize().appBackground()) {
         // Top bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(c.bg)
+                .background(if (c.isLiquidGlass) Color.Transparent else c.bg)
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp)
                 .height(60.dp),

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
@@ -265,14 +266,14 @@ internal fun StudentQrCard(profile: Profile) {
 @Composable
 internal fun SettingsAppearanceCard(theme: String, onThemeChange: (String) -> Unit) {
     val c = AppTheme.colors
-    SectionTitle(title = "Appearance", subtitle = "Light, dark, or follow your device.")
+    SectionTitle(title = "Appearance", subtitle = "Light, dark, system, or the standalone liquid glass look.")
     AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionIcon(Icons.Outlined.Palette)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Theme", fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.ink)
-                Text("Warm paper by day, calm ink by night.", fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.muted)
+                Text("Warm paper, calm ink, or liquid glass.", fontFamily = BodyFont, fontSize = 14.sp, lineHeight = 20.sp, color = c.muted)
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -283,6 +284,7 @@ internal fun SettingsAppearanceCard(theme: String, onThemeChange: (String) -> Un
                 SegmentOption("light", "Light", Icons.Outlined.LightMode),
                 SegmentOption("dark", "Dark", Icons.Outlined.DarkMode),
                 SegmentOption("system", "System", Icons.Outlined.Computer),
+                SegmentOption("liquid-glass", "Glass", Icons.Outlined.AutoAwesome),
             ),
             modifier = Modifier.fillMaxWidth(),
         )

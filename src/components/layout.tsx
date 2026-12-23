@@ -100,9 +100,10 @@ function navFor(role: Role): NavItem[] {
 
 export function ThemeToggle({ className }: { className?: string }) {
   const { theme, toggleTheme } = useTheme();
+  const isDark = theme === 'dark';
   return (
-    <IconButton label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggleTheme} className={className}>
-      {theme === 'dark' ? <Sun aria-hidden className="size-4.5" /> : <Moon aria-hidden className="size-4.5" />}
+    <IconButton label={isDark ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggleTheme} className={className}>
+      {isDark ? <Sun aria-hidden className="size-4.5" /> : <Moon aria-hidden className="size-4.5" />}
     </IconButton>
   );
 }
@@ -401,7 +402,7 @@ export function AppShell() {
       </a>
 
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-surface lg:flex">
+      <aside className="app-sidebar sticky top-0 hidden h-dvh flex-col border-r border-line bg-surface lg:flex">
         <div className="px-5 pt-6 pb-5">
           <Logo />
           <p className="mt-2 text-sm text-muted">Know where you stand, every class.</p>
@@ -429,7 +430,7 @@ export function AppShell() {
 
       <div className="flex min-h-dvh min-w-0 flex-col">
         {/* Mobile / top bar */}
-        <header className="sticky top-0 z-30 border-b border-line bg-bg lg:border-b-0 lg:bg-transparent">
+        <header className="app-topbar sticky top-0 z-30 border-b border-line bg-bg lg:border-b-0 lg:bg-transparent">
           <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-2 px-4 lg:justify-end lg:px-8">
             <NavLink
               to={homePathFor(profile?.role)}
@@ -483,7 +484,7 @@ export function AppShell() {
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.8rem,env(safe-area-inset-bottom))] lg:hidden">
           <nav
             aria-label="Primary"
-            className="pointer-events-auto mx-auto max-w-[358px] rounded-full border border-line bg-surface p-1 shadow-[0_14px_34px_-14px_rgba(0,0,0,0.38)]"
+            className="app-bottom-nav pointer-events-auto mx-auto max-w-[358px] rounded-full border border-line bg-surface p-1 shadow-[0_14px_34px_-14px_rgba(0,0,0,0.38)]"
           >
             <ul className="flex items-stretch justify-between gap-0.5">
               {items.map((item) => {

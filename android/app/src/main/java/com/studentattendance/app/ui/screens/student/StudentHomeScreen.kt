@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +54,7 @@ import com.studentattendance.app.ui.components.AppCard
 import com.studentattendance.app.ui.components.Async
 import com.studentattendance.app.ui.components.Badge
 import com.studentattendance.app.ui.components.ButtonSize
+import com.studentattendance.app.ui.components.CountUpText
 import com.studentattendance.app.ui.components.EmptyState
 import com.studentattendance.app.ui.components.ErrorState
 import com.studentattendance.app.ui.components.LoadingCards
@@ -79,6 +81,7 @@ import com.studentattendance.app.util.riskState
 import com.studentattendance.app.util.statusHeadline
 import com.studentattendance.app.util.summarise
 import com.studentattendance.app.util.todayIn
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------
@@ -175,14 +178,28 @@ fun StudentHomeScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit)
                                 StatusBadge(heroState)
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text(
-                                "${summary.attended} / ${summary.total} classes",
-                                fontFamily = DisplayFont,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 18.sp,
-                                lineHeight = 24.sp,
-                                color = c.ink,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val countStyle = TextStyle(
+                                    fontFamily = DisplayFont,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 18.sp,
+                                    lineHeight = 24.sp,
+                                )
+                                CountUpText(
+                                    target = summary.attended.toFloat(),
+                                    formatter = { it.roundToInt().toString() },
+                                    style = countStyle,
+                                    color = c.ink,
+                                )
+                                Text(" / ", style = countStyle, color = c.ink)
+                                CountUpText(
+                                    target = summary.total.toFloat(),
+                                    formatter = { it.roundToInt().toString() },
+                                    style = countStyle,
+                                    color = c.ink,
+                                )
+                                Text(" classes", style = countStyle, color = c.ink)
+                            }
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 "${danger.toInt()}% required · ${summary.missed} missed",
@@ -445,13 +462,18 @@ private fun AttendanceRing(percent: Double?, state: RiskState, color: Color) {
             strokeWidth = 10.dp,
             strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
         )
-        Text(
-            formatPercent(percent),
-            fontFamily = DisplayFont,
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
-            lineHeight = 30.sp,
+        CountUpText(
+            target = (percent ?: 0.0).toFloat(),
+            formatter = { formatPercent(it.toDouble()) },
+            style = TextStyle(
+                fontFamily = DisplayFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = 24.sp,
+                lineHeight = 30.sp,
+            ),
             color = c.ink,
+            durationMillis = 1000,
+            semanticsLabel = "Overall attendance ${formatPercent(percent)}",
         )
     }
 }

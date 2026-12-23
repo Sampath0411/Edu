@@ -60,6 +60,38 @@ export async function currentPushSubscription(): Promise<PushSubscription | null
   }
 }
 
+/** True when the browser subscription was created with the current VAPID key. */
+export function pushSubscriptionMatchesKey(sub: PushSubscription): boolean {
+  const existing = sub.options?.applicationServerKey;
+  if (!existing) return true;
+  if (!vapidPublicKey) return false;
+  const expected = urlBase64ToUint8Array(vapidPublicKey);
+  const actual = new Uint8Array(existing);
+  if (actual.length !== expected.length) return false;
+  for (let i = 0; i < actual.length; i += 1) {
+    if (actual[i] !== expected[i]) return false;
+  }
+  return true;
+}
+
+async function replaceSubscription(reg: ServiceWorkerRegistration, old: PushSubscription): Promise<PushSubscription> {
+  // The server may still know the old endpoint; remove it best-effort before rotating.
+  try {
+    await removePushSubscription(old.endpoint);
+  } catch {
+    // ignore - the dispatcher deletes stale endpoints on the next failed send
+  }
+  try {
+    await old.unsubscribe();
+  } catch {
+    // ignore
+  }
+  return reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+  });
+}
+
 async function saveSubscription(sub: PushSubscription): Promise<void> {
   const json = sub.toJSON();
   const p256dh = json.keys?.p256dh;
@@ -90,7 +122,9 @@ export async function enablePush(): Promise<'enabled'> {
   if (!reg) throw new Error('The app is still starting up. Try again in a moment.');
 
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) {
+  if (sub && !pushSubscriptionMatchesKey(sub)) {
+    sub = await replaceSubscription(reg, sub);
+  } else if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
@@ -116,12 +150,18 @@ export async function disablePush(): Promise<void> {
   }
 }
 
-/** Called after sign-in: re-attach an existing subscription to whoever is now signed in. */
+/** Called after sign-in: re-attach an existing subscription to whoever is now signed in.
+ * If the site's VAPID key rotated, transparently replace the stale subscription. */
 export async function syncPushSubscription(): Promise<void> {
   if (pushSupport() !== 'supported' || Notification.permission !== 'granted') return;
-  const sub = await currentPushSubscription();
-  if (!sub) return;
   try {
+    let sub = await currentPushSubscription();
+    if (!sub) return;
+    if (!pushSubscriptionMatchesKey(sub)) {
+      const reg = await registration();
+      if (!reg) return;
+      sub = await replaceSubscription(reg, sub);
+    }
     await saveSubscription(sub);
   } catch {
     // Non-fatal; the user can toggle notifications from Settings.

@@ -14,6 +14,7 @@ import {
   Plus,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Sun,
   Trash2,
 } from 'lucide-react';
@@ -43,6 +44,7 @@ import {
   disablePush,
   enablePush,
   pushPermission,
+  pushSubscriptionMatchesKey,
   pushSupport,
   type PushSupport,
 } from '../lib/push';
@@ -135,7 +137,7 @@ export default function SettingsPage() {
       const sub = await currentPushSubscription();
       const permission = pushPermission();
       if (cancelled) return;
-      setPushState(sub && permission === 'granted' ? 'on' : 'off');
+      setPushState(sub && permission === 'granted' && pushSubscriptionMatchesKey(sub) ? 'on' : 'off');
     })();
     return () => {
       cancelled = true;
@@ -159,7 +161,7 @@ export default function SettingsPage() {
       // Re-read the actual browser state so the switch never lies.
       try {
         const sub = await currentPushSubscription();
-        setPushState(sub && pushPermission() === 'granted' ? 'on' : 'off');
+        setPushState(sub && pushPermission() === 'granted' && pushSubscriptionMatchesKey(sub) ? 'on' : 'off');
       } catch {
         // keep previous state
       }
@@ -404,7 +406,7 @@ export default function SettingsPage() {
             </span>
             <div>
               <p className="font-semibold text-ink">Theme</p>
-              <p className="text-sm text-muted">Warm paper by day, calm ink by night.</p>
+              <p className="text-sm text-muted">Warm paper, calm ink, or liquid glass.</p>
             </div>
           </div>
           <SegmentedControl<ThemePreference>
@@ -415,6 +417,7 @@ export default function SettingsPage() {
               { value: 'light', label: 'Light', icon: Sun },
               { value: 'dark', label: 'Dark', icon: Moon },
               { value: 'system', label: 'System', icon: Laptop },
+              { value: 'liquid-glass', label: 'Liquid glass', icon: Sparkles },
             ]}
           />
         </Card>

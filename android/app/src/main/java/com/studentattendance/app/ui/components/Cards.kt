@@ -25,11 +25,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,25 +58,65 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = AppTheme.colors
+    val glass = c.isLiquidGlass
     val shape = RoundedCornerShape(16.dp)
-    val border = BorderStroke(1.dp, c.line)
+    val border = BorderStroke(1.dp, if (glass) c.lineStrong.copy(alpha = c.line.alpha + 0.08f) else c.line)
+    // SpotlightCard-inspired pointer glow for the native Liquid glass theme.
+    var spotlight by remember { mutableStateOf<Offset?>(null) }
+    val glassEffect = if (glass) {
+        Modifier
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull() ?: continue
+                        spotlight = when (event.type) {
+                            PointerEventType.Exit -> null
+                            else -> change.position
+                        }
+                    }
+                }
+            }
+            .drawWithContent {
+                drawContent()
+                val center = spotlight ?: return@drawWithContent
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF), Color.Transparent),
+                        center = center,
+                        radius = size.minDimension * 1.15f,
+                    ),
+                )
+            }
+    } else Modifier
+    val cardModifier = modifier.then(glassEffect)
     val inner: @Composable () -> Unit = {
-        Column(modifier = Modifier.padding(contentPadding), content = content)
+        Box(
+            modifier = if (glass) {
+                Modifier.background(
+                    Brush.linearGradient(listOf(Color(0x38FFFFFF), Color(0x0EFFFFFF))),
+                    shape,
+                )
+            } else Modifier,
+        ) {
+            Column(modifier = Modifier.padding(contentPadding), content = content)
+        }
     }
+    val cardColor = if (glass) Color.Transparent else c.surface
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            modifier = modifier,
+            modifier = cardModifier,
             shape = shape,
-            color = c.surface,
+            color = cardColor,
             border = border,
             shadowElevation = 0.dp,
         ) { inner() }
     } else {
         Surface(
-            modifier = modifier,
+            modifier = cardModifier,
             shape = shape,
-            color = c.surface,
+            color = cardColor,
             border = border,
             shadowElevation = 0.dp,
         ) { inner() }

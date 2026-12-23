@@ -22,6 +22,7 @@ data class AppUiState(
     val theme: String = "system",
     val unreadCount: Int = 0,
     val dataVersion: Int = 0,
+    val pendingNotificationLink: String? = null,
 ) {
     val signedIn: Boolean get() = profile != null
     val isStudent: Boolean get() = profile?.isStudent == true

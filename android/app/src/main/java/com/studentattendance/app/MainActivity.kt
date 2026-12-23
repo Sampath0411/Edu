@@ -2,6 +2,7 @@ package com.studentattendance.app
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -40,12 +41,19 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         UpdateScheduler.schedule(applicationContext)
         splash.setKeepOnScreenCondition { viewModel.state.value.booting }
+        viewModel.handleNotificationIntent(intent)
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             StudentAttendanceTheme(state.theme) {
                 AppRoot(viewModel)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        viewModel.handleNotificationIntent(intent)
     }
 
     override fun onResume() {
@@ -56,6 +64,10 @@ class MainActivity : FragmentActivity() {
         UpdateManager.onAppResumed(applicationContext)
         UpdateManager.checkInBackground(applicationContext)
         com.studentattendance.app.widgets.WidgetScheduler.refreshIfWidgets(applicationContext)
+    }
+
+    companion object {
+        const val EXTRA_NOTIFICATION_LINK = "notification_link"
     }
 }
 

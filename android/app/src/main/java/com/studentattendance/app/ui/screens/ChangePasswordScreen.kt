@@ -56,6 +56,7 @@ import com.studentattendance.app.ui.components.Notice
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
+import com.studentattendance.app.ui.theme.appBackground
 import com.studentattendance.app.util.checkPassword
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.passwordStrength
@@ -114,7 +115,7 @@ fun ChangePasswordScreen(vm: AppViewModel, state: AppUiState) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(c.bg)) {
+    Box(Modifier.fillMaxSize().appBackground()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()

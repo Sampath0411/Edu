@@ -1,5 +1,6 @@
 package com.studentattendance.app.ui.theme
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -10,6 +11,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -45,6 +50,7 @@ data class AppColors(
     val neutralSoft: Color,
     val onDanger: Color,
     val isDark: Boolean,
+    val isLiquidGlass: Boolean = false,
 )
 
 val LightColors = AppColors(
@@ -100,6 +106,86 @@ val DarkColors = AppColors(
 )
 val LocalAppColors = staticCompositionLocalOf { LightColors }
 
+/**
+ * Standalone "Liquid glass" palette. It intentionally ignores light/dark/system
+ * and pairs with the ocean aurora backdrop and translucent glass surfaces.
+ */
+val LiquidGlassColors = AppColors(
+    bg = Color(0xFF07131C),
+    bgTint = Color(0xB3122C3C),
+    surface = Color(0xB3163345),
+    surface2 = Color(0x8C234C5E),
+    line = Color(0x3DA6E2EC),
+    lineStrong = Color(0x75C0F2F8),
+    ink = Color(0xFFF3FBFF),
+    ink2 = Color(0xFFD3E9EF),
+    muted = Color(0xFFA6C6D1),
+    accent = Color(0xFF7DE9DD),
+    accentHover = Color(0xFFA5F5EE),
+    accentInk = Color(0xFF04222A),
+    accentSoft = Color(0x335CDED0),
+    safe = Color(0xFF86F0B9),
+    safeSoft = Color(0x3354D692),
+    warning = Color(0xFFFFD587),
+    warningSoft = Color(0x33F0B64E),
+    danger = Color(0xFFFFA096),
+    dangerSoft = Color(0x38F57468),
+    neutral = Color(0xFFB8D3DC),
+    neutralSoft = Color(0x2E9AC6D5),
+    onDanger = Color(0xFF2A0C08),
+    isDark = true,
+    isLiquidGlass = true,
+)
+
+/** Ocean aurora backdrop used only by the Liquid glass theme. */
+@Composable
+fun Modifier.appBackground(): Modifier {
+    val c = AppTheme.colors
+    if (!c.isLiquidGlass) return background(c.bg)
+    return drawBehind {
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF07141F), Color(0xFF0A1D29), Color(0xFF061018)),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height),
+            ),
+        )
+        val mintCenter = Offset(size.width * 0.86f, size.height * 0.06f)
+        val mintRadius = size.maxDimension * 0.55f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x8040B1A8), Color(0x334B54BE), Color.Transparent),
+                center = mintCenter,
+                radius = mintRadius,
+            ),
+            radius = mintRadius,
+            center = mintCenter,
+        )
+        val indigoCenter = Offset(size.width * 0.08f, size.height * 0.9f)
+        val indigoRadius = size.maxDimension * 0.6f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x734A59D6), Color.Transparent),
+                center = indigoCenter,
+                radius = indigoRadius,
+            ),
+            radius = indigoRadius,
+            center = indigoCenter,
+        )
+        val coralCenter = Offset(size.width * 0.78f, size.height * 0.82f)
+        val coralRadius = size.maxDimension * 0.38f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x40E08A6C), Color.Transparent),
+                center = coralCenter,
+                radius = coralRadius,
+            ),
+            radius = coralRadius,
+            center = coralCenter,
+        )
+    }
+}
+
 object AppTheme {
     val colors: AppColors
         @Composable get() = LocalAppColors.current
@@ -141,12 +227,17 @@ private val AppTypography = Typography(
 
 @Composable
 fun StudentAttendanceTheme(themePreference: String, content: @Composable () -> Unit) {
+    val glass = themePreference == "liquid-glass"
     val dark = when (themePreference) {
-        "dark" -> true
+        "dark", "liquid-glass" -> true
         "light" -> false
         else -> isSystemInDarkTheme()
     }
-    val colors = if (dark) DarkColors else LightColors
+    val colors = when {
+        glass -> LiquidGlassColors
+        dark -> DarkColors
+        else -> LightColors
+    }
     val scheme = if (dark) {
         darkColorScheme(
             primary = colors.accent,

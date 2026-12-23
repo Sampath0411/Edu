@@ -1,3 +1,10 @@
+## What's new in 1.2.7
+
+- **New Liquid glass theme** - a standalone appearance option in Settings on web and Android with an animated glass backdrop, frosted surfaces and the aurora palette. It overrides the light, dark and system choices until you switch back.
+- **Real notification popups** - admin, CR and LR notices now arrive as system notifications on Android and web instead of only showing inside the app, and tapping one opens the relevant screen.
+- **Refined home and reports** - animated count-up figures and spotlight cards bring the attendance summary and report totals to life.
+- **Reliable web push** - stale browser push subscriptions are detected automatically and refreshed, so alerts keep arriving after a key update.
+
 ## What's new in 1.2.6
 
 - **Warm-paper and ink palette restored** on web and Android, keeping the redesigned layout, typography, curved pill navigation, swipe-down refresh and all features.

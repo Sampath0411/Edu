@@ -66,6 +66,7 @@ import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
 import com.studentattendance.app.ui.theme.MonoFont
+import com.studentattendance.app.ui.theme.appBackground
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.normalizeRegNo
 import kotlinx.coroutines.launch
@@ -122,7 +123,7 @@ fun LoginScreen(vm: AppViewModel, state: AppUiState) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(c.bg)
+            .appBackground()
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .padding(horizontal = 16.dp)

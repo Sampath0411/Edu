@@ -5,6 +5,8 @@ import { useAuth } from '../../context/AuthContext';
 import { roleLabel } from '../../components/layout';
 import { useToast } from '../../components/overlays';
 import { Button, Card, EmptyState, ErrorState, Notice, Skeleton, SkeletonCard, cx, riskSoftClass, riskTextClass } from '../../components/ui';
+import CountUp from '../../components/reactbits/CountUp';
+import SpotlightCard from '../../components/reactbits/SpotlightCard';
 import { useHolidays, useMyAttendance, useNotifications, useSectionSessions, useSectionSubjects, useTimetable } from '../../hooks/queries';
 import { errorMessage } from '../../lib/api';
 import { enrollQuickLogin, readStoredQuickLogin } from '../../lib/quickLogin';
@@ -46,7 +48,9 @@ function AttendanceRing({ percent, state }: { percent: number | null; state: Ris
           className={cx('transition-[stroke-dashoffset] duration-500', strokeClass)}
         />
       </svg>
-      <span className="tnum absolute font-display text-2xl leading-[30px] font-bold text-ink">{formatPercent(percent)}</span>
+      <span className="tnum absolute font-display text-2xl leading-[30px] font-bold text-ink">
+        {percent === null ? formatPercent(null) : <CountUp to={value} suffix="%" decimals={Number.isInteger(value) ? 0 : 1} duration={1} />}
+      </span>
     </div>
   );
 }
@@ -193,7 +197,7 @@ export default function StudentHomePage() {
 
       {/* Primary attendance summary */}
       <section aria-labelledby="overall-heading">
-        <Card className="flex flex-col gap-3 p-4">
+        <SpotlightCard className="flex flex-col gap-3 p-4" spotlightSize={300} intensity={0.16}>
           <div className="flex items-center gap-4">
             <AttendanceRing percent={summary.percent} state={saferState} />
             <div className="min-w-0 flex-1">
@@ -202,7 +206,7 @@ export default function StudentHomePage() {
                 <StatusBadge state={saferState} />
               </div>
               <p className="tnum mt-1.5 text-lg leading-6 font-semibold text-ink">
-                {summary.attended} / {summary.total} classes
+                <CountUp to={summary.attended} duration={1} /> / <CountUp to={summary.total} duration={1} /> classes
               </p>
               <p className="tnum mt-0.5 text-xs leading-4 font-medium text-muted">{danger}% required · {summary.missed} missed</p>
             </div>
@@ -211,7 +215,7 @@ export default function StudentHomePage() {
           {att && !att.excused_counts_present ? (
             <p className="text-xs text-muted">OD and medical leave do not count as present right now.</p>
           ) : null}
-        </Card>
+        </SpotlightCard>
       </section>
 
       {unreadAlert ? (
