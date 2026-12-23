@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,7 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,17 +68,15 @@ import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
 import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.ui.theme.appBackground
-import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.normalizeRegNo
-import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(vm: AppViewModel, state: AppUiState) {
     val c = AppTheme.colors
-    val scope = rememberCoroutineScope()
-    var regNo by remember { mutableStateOf("") }
+    var regNo by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var localError by remember { mutableStateOf<String?>(null) }
+    val error = localError ?: state.loginError
 
     val quick = state.quickLogin
     val themeIsDark = state.theme == "dark"
@@ -87,37 +86,27 @@ fun LoginScreen(vm: AppViewModel, state: AppUiState) {
         title = "Quick sign-in",
         subtitle = quick?.let { "Confirm it's you to continue as ${it.regNo}" } ?: "Confirm it's you",
         onSuccess = {
-            error = null
-            scope.launch {
-                try {
-                    vm.signInWithQuickLogin()
-                } catch (e: Throwable) {
-                    error = errorMessage(e, "Quick sign-in failed. Sign in with your password instead.")
-                }
-            }
+            localError = null
+            vm.signInWithQuickLogin()
         },
         onFailure = { message ->
-            if (message != null) error = message
+            if (message != null) localError = message
         },
     )
 
     fun submitPassword() {
-        error = null
+        if (state.signingIn) return
+        localError = null
+        vm.clearLoginError()
         if (regNo.trim().isEmpty()) {
-            error = "Enter your register number."
+            localError = "Enter your register number."
             return
         }
         if (password.isEmpty()) {
-            error = "Enter your password."
+            localError = "Enter your password."
             return
         }
-        scope.launch {
-            try {
-                vm.signInWithPassword(regNo, password)
-            } catch (e: Throwable) {
-                error = errorMessage(e, "Sign-in failed. Please try again.")
-            }
-        }
+        vm.signInWithPassword(regNo, password)
     }
 
     Column(
@@ -126,6 +115,7 @@ fun LoginScreen(vm: AppViewModel, state: AppUiState) {
             .appBackground()
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
+            .imePadding()
             .padding(horizontal = 16.dp)
             .padding(top = 12.dp, bottom = 24.dp),
     ) {
@@ -410,7 +400,8 @@ fun LoginScreen(vm: AppViewModel, state: AppUiState) {
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable(enabled = !state.signingIn) {
                                     vm.forgetQuickSignIn()
-                                    error = null
+                                    localError = null
+                                    vm.clearLoginError()
                                 }
                                 .padding(horizontal = 2.dp, vertical = 4.dp),
                         )

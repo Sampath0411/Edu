@@ -43,18 +43,42 @@ async function deny(sql, params, pattern, label) {
   ok(label, failed && pattern.test(message), message || 'query unexpectedly succeeded');
 }
 
+const recentAmr = () => [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) }];
+const sessionForUser = (userId) => `9${userId.slice(1)}`;
+
 async function become(role, userId = null) {
-  await db.exec(`reset role; set role ${role};`);
+  await db.exec('reset role;');
+  if (role === 'authenticated' && userId) {
+    const sessionId = sessionForUser(userId);
+    await q(
+      `insert into private.active_sessions (profile_id, session_id, claimed_at, last_seen_at)
+       values ($1, $2, now(), now())
+       on conflict (profile_id) do update
+       set session_id = excluded.session_id, claimed_at = now(), last_seen_at = now()`,
+      [userId, sessionId],
+    );
+    await db.exec(`set role ${role};`);
+    await q(`select set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claims', $2, false)`, [
+      userId,
+      JSON.stringify({ sub: userId, session_id: sessionId, amr: recentAmr() }),
+    ]);
+    return;
+  }
+  await db.exec(`set role ${role};`);
   await q(`select set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claims', '', false)`, [
     userId ?? '',
   ]);
 }
 
-async function becomeSession(userId, sessionId) {
+async function becomeSession(userId, sessionId, { stale = false } = {}) {
   await db.exec('reset role; set role authenticated;');
+  const claims = { sub: userId, session_id: sessionId };
+  claims.amr = stale
+    ? [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) - 3600 }]
+    : recentAmr();
   await q(`select set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claims', $2, false)`, [
     userId,
-    JSON.stringify({ sub: userId, session_id: sessionId }),
+    JSON.stringify(claims),
   ]);
 }
 
@@ -560,13 +584,19 @@ try {
   ok('moved student is notified of the new section', moveNotice.c === 1);
 
   await become('authenticated', ID.lrA);
-  const movedByLr = await rpc('rep_move_student', [ID.sBatch, ID.sectionA, null]);
-  ok('LR has equal rights to move a student into own section', movedByLr.to_section_id === ID.sectionA);
+  await deny(`select public.rep_move_student($1, $2, null)`, [ID.sBatch, ID.sectionA], /only move students out of your own section/i, 'LR cannot pull a student out of another section');
+  await become('authenticated', ID.crB);
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  await deny(`select public.rep_move_student($1, $2, $3)`, [ID.sBatch, ID.sectionA, yesterday], /cannot be in the past/i, 'rep move rejects a backdated effective date');
+
+  await become('authenticated', ID.crA);
+  const endedView = await q(`select id from public.profiles where id = $1`, [ID.sBatch]);
+  ok('rep can no longer view a student whose enrollment in their section ended', endedView.length === 0, JSON.stringify(endedView));
 
   await asPostgres();
   await q(`update public.profiles set section_id = $2 where id = $1`, [ID.sBatch, ID.sectionB]);
   await become('authenticated', ID.crA);
-  await deny(`select public.rep_move_student($1, $2, null)`, [ID.sBatch, sectionC.id], /into or out of your own section/i, 'CR cannot move a student between two other sections');
+  await deny(`select public.rep_move_student($1, $2, null)`, [ID.sBatch, sectionC.id], /only move students out of your own section/i, 'CR cannot move a student between two other sections');
   await deny(`select public.rep_move_student($1, $2, null)`, [ID.sBatch, ID.sectionB], /already in that section/i, 'CR cannot move a student into their current section');
 
   await become('authenticated', ID.s1);
@@ -605,6 +635,7 @@ try {
   let sessRows = await q(`select id from public.profiles`);
   ok('active session can read its profile', sessRows.length === 1 && sessRows[0].id === ID.s3);
   ok('active session can call app RPCs', (await rpc('get_my_attendance')).overall.total === 0);
+  await deny(`select public.claim_active_session($1, $2)`, [sid2, true], /does not match/i, 'claim cannot supply another session id');
 
   await becomeSession(ID.s3, sid2);
   const claimed2 = await rpc('claim_active_session', [sid2, true]);
@@ -624,28 +655,130 @@ try {
   ok('old session cannot release the new device session', releasedOld === false);
   ok('old check still false after old release attempt', (await rpc('check_active_session', [sid1])) === false);
 
+  await becomeSession(ID.s3, sid1, { stale: true });
+  await deny(`select public.claim_active_session($1, true)`, [sid1], /Sign in again/i, 'stale session cannot force-replace a newer device');
+  await becomeSession(ID.s3, sid1);
+  await deny(`select public.claim_active_session($1, true)`, [sid2], /does not match/i, 'fresh session cannot claim with another session id');
+
   await becomeSession(ID.s3, sid2);
   ok('new session remains usable after old device check', (await rpc('check_active_session', [sid2])) === true);
   const releasedNew = await rpc('release_active_session', [sid2]);
   ok('active session can release itself on sign out', releasedNew === true);
   ok('released session check returns false', (await rpc('check_active_session', [sid2])) === false);
+
+  // Fail-closed: with no active session row, the released token has no access
+  // and an old (non-fresh) token cannot re-establish the session.
+  await becomeSession(ID.s3, sid2, { stale: true });
+  sessRows = await q(`select id from public.profiles`);
+  ok('released session without a row is blocked by RLS (fail closed)', sessRows.length === 0, JSON.stringify(sessRows));
+  await deny(`select public.get_my_attendance()`, [], /signed in on another device/i, 'released session without a row cannot call app RPCs');
+  const reclaimOld = await rpc('claim_active_session', [sid2, false]);
+  ok('old released token cannot reclaim the account without a fresh sign-in', reclaimOld === false);
+
+  await becomeSession(ID.s3, sid2);
   const reclaimed = await rpc('claim_active_session', [sid2, false]);
-  ok('a released account can be claimed again on next sign in', reclaimed === true);
+  ok('a fresh sign-in can claim the account again', reclaimed === true);
 
   await becomeSession(ID.s3, sid1);
   await deny(`select public.service_active_session_matches($1, $2)`, [ID.s3, sid2], /permission denied/i, 'authenticated cannot call service session helper');
   await deny(`select public.service_claim_active_session($1, $2)`, [ID.s3, sid1], /permission denied/i, 'authenticated cannot call service claim helper');
 
+  await asPostgres();
+  await q(`delete from private.active_sessions`);
   await db.exec('reset role; set role service_role;');
+  ok('service session helper denies when there is no active row', (await rpc('service_active_session_matches', [ID.s3, sid2])) === false);
+  await rpc('service_claim_active_session', [ID.s3, sid2]);
   ok('service session helper accepts matching session', (await rpc('service_active_session_matches', [ID.s3, sid2])) === true);
-  ok('service session helper rejects replaced session', (await rpc('service_active_session_matches', [ID.s3, sid1])) === false);
+  ok('service session helper rejects mismatched session', (await rpc('service_active_session_matches', [ID.s3, sid1])) === false);
   await rpc('service_claim_active_session', [ID.s3, sid1]);
   ok('service claim replaces the old session', (await rpc('service_active_session_matches', [ID.s3, sid1])) === true && (await rpc('service_active_session_matches', [ID.s3, sid2])) === false);
+  ok('auth rate limit first hit is allowed', (await rpc('service_auth_rate_limit', ['test:limit', 2, 60])) === true);
+  ok('auth rate limit second hit is allowed', (await rpc('service_auth_rate_limit', ['test:limit', 2, 60])) === true);
+  ok('auth rate limit third hit is blocked', (await rpc('service_auth_rate_limit', ['test:limit', 2, 60])) === false);
+
+  await become('authenticated', ID.s1);
+  await deny(`select public.service_auth_rate_limit('test:x', 1, 60)`, [], /permission denied/i, 'authenticated cannot call the auth rate limit helper');
 
   await db.exec('reset role; set role anon;');
   const keep = await one(`select public.keep_alive() as v`);
   ok('anon keep-alive RPC returns 1', keep.v === 1);
   await deny(`select * from public.profiles`, [], /permission denied/i, 'anon still cannot read app tables');
+
+  await asPostgres();
+  await q(`delete from private.active_sessions`);
+
+  // --- Session guard on admin_notices ---------------------------------------
+  const inactiveSid = '90000000-0000-4000-8000-0000000000ff';
+  await becomeSession(ID.admin, inactiveSid);
+  const hiddenNotices = await q(`select id from public.admin_notices`);
+  ok('inactive session cannot read admin notices', hiddenNotices.length === 0, JSON.stringify(hiddenNotices));
+  await become('authenticated', ID.admin);
+  const visibleNotices = await q(`select id from public.admin_notices`);
+  ok('active admin session can read admin notices', visibleNotices.length >= 2, `got ${visibleNotices.length}`);
+
+  // --- must_change_password enforced by RLS ---------------------------------
+  await asPostgres();
+  const guardUser = '20000000-0000-4000-8000-000000000099';
+  await q(`insert into auth.users (id, email) values ($1, 'guard@test.local') on conflict (id) do nothing`, [guardUser]);
+  await q(
+    `insert into public.profiles (id, reg_no, full_name, role, section_id, must_change_password)
+     values ($1, 'S099', 'Temp Password Student', 'student', $2, true)`,
+    [guardUser, ID.sectionA],
+  );
+  await become('authenticated', guardUser);
+  const ownProfile = await q(`select id, must_change_password from public.profiles`);
+  ok('temporary-password user can read only their own profile', ownProfile.length === 1 && ownProfile[0].id === guardUser && ownProfile[0].must_change_password === true, JSON.stringify(ownProfile));
+  const guardSections = await q(`select id from public.sections`);
+  ok('temporary-password user cannot read sections through RLS', guardSections.length === 0, JSON.stringify(guardSections));
+  const guardSettings = await q(`select key from public.settings`);
+  ok('temporary-password user cannot read settings through RLS', guardSettings.length === 0, JSON.stringify(guardSettings));
+  await deny(`select public.get_my_attendance()`, [], /Change your temporary password/i, 'temporary-password user cannot call app RPCs');
+  await rpc('complete_password_change');
+  const afterChangeProfile = await q(`select must_change_password from public.profiles where id = $1`, [guardUser]);
+  ok('complete_password_change clears the flag and RLS opens up', afterChangeProfile[0]?.must_change_password === false, JSON.stringify(afterChangeProfile));
+  const reopenedSections = await q(`select id from public.sections`);
+  ok('user can read normal data after changing the temporary password', reopenedSections.some((s) => s.id === ID.sectionA) && reopenedSections.some((s) => s.id === ID.sectionB), JSON.stringify(reopenedSections));
+  await asPostgres();
+  await q(`delete from public.profiles where id = $1`, [guardUser]);
+  await q(`delete from auth.users where id = $1`, [guardUser]);
+
+  // --- Push subscription ownership ------------------------------------------
+  await q(`delete from public.push_subscriptions where endpoint = 'https://push.example.test/owned'`);
+  await become('authenticated', ID.s1);
+  await rpc('register_push_subscription', ['https://push.example.test/owned', 'p256dh-key', 'auth-key', 'test-agent']);
+  await become('authenticated', ID.s2);
+  await deny(
+    `select public.register_push_subscription('https://push.example.test/owned', 'attacker-key', 'attacker-auth', 'test-agent')`,
+    [],
+    /another account/i,
+    'another student cannot take over a push subscription endpoint',
+  );
+  await asPostgres();
+  const pushOwner = await one(`select profile_id from public.push_subscriptions where endpoint = 'https://push.example.test/owned'`);
+  ok('push subscription stays owned by the original account', pushOwner?.profile_id === ID.s1, JSON.stringify(pushOwner));
+  await q(`delete from public.push_subscriptions where endpoint = 'https://push.example.test/owned'`);
+
+  // --- save_attendance_batch bounds -----------------------------------------
+  await become('authenticated', ID.crA);
+  const tooMany = JSON.stringify(Array.from({ length: 501 }, (_, i) => ({ student_id: `40000000-0000-4000-8000-${String(i).padStart(12, '0')}`, status: 'present' })));
+  await deny(
+    `select public.save_attendance_batch($1, $2::jsonb, $3::jsonb, null)`,
+    [ID.sectionA, JSON.stringify(sessionPayload(4, dates[0])), tooMany],
+    /Too many attendance records/i,
+    'save_attendance_batch rejects oversized record arrays',
+  );
+  await deny(
+    `select public.save_attendance_batch($1, $2::jsonb, $3::jsonb, $4)`,
+    [ID.sectionA, JSON.stringify(sessionPayload(4, dates[0])), JSON.stringify([{ student_id: ID.s1, status: 'present' }]), 'x'.repeat(301)],
+    /300 characters/i,
+    'save_attendance_batch bounds the reason length',
+  );
+  await deny(
+    `select public.save_attendance_batch($1, $2::jsonb, $3::jsonb, null)`,
+    [ID.sectionA, JSON.stringify({ ...sessionPayload(4, dates[0]), room: 'R'.repeat(81) }), JSON.stringify([{ student_id: ID.s1, status: 'present' }])],
+    /80 characters/i,
+    'save_attendance_batch bounds the room name length',
+  );
 
   await asPostgres();
   await q(`delete from private.active_sessions`);

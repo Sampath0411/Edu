@@ -36,11 +36,13 @@ self.addEventListener('message', (event) => {
 });
 
 function safeUrl(raw: unknown): string {
-  if (typeof raw !== 'string' || !raw) return '/';
-  // Only ever open same-origin paths from a push payload.
-  if (raw.startsWith('/')) return raw;
+  if (typeof raw !== 'string') return '/';
+  const value = raw.trim();
+  if (!value || !value.startsWith('/')) return '/';
   try {
-    const parsed = new URL(raw, self.location.origin);
+    // Parse even protocol-relative values ("//evil.example") so the origin
+    // check rejects them; never trust the leading slash alone.
+    const parsed = new URL(value, self.location.origin);
     if (parsed.origin === self.location.origin) return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     // fall through

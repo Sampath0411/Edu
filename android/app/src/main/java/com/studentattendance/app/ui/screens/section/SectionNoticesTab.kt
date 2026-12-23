@@ -98,6 +98,8 @@ internal fun SectionNoticesTab(vm: AppViewModel, state: AppUiState, sectionId: S
                     },
                 )
                 vm.bumpDataVersion()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 lastSent = null
                 error = errorMessage(e, "Could not send the notice.")

@@ -14,7 +14,13 @@ import java.util.UUID
  */
 class SessionStore(context: Context) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val prefs: SharedPreferences = try {
+    // --- Encrypted storage with fail-closed secret handling ----------------
+    // Long-lived tokens (auth session, quick sign-in) are only persisted when
+    // AES-encrypted SharedPreferences are available. If the keystore/encrypted
+    // prefs fail (e.g. corrupted keystore after backup restore), secrets live
+    // in memory for the current process only and any legacy plaintext tokens
+    // are scrubbed; non-sensitive UI flags keep working in plain prefs.
+    private val encryptedPrefs: SharedPreferences? = try {
         val masterKey = MasterKey.Builder(context)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
@@ -26,97 +32,178 @@ class SessionStore(context: Context) {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
         )
     } catch (_: Throwable) {
+        null
+    }
+    private val fallbackPrefs: SharedPreferences =
         context.getSharedPreferences("student_attendance_fallback", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = encryptedPrefs ?: fallbackPrefs
+    private val volatileSecrets = mutableMapOf<String, String>()
+
+    init {
+        if (encryptedPrefs == null) {
+            // Never leave tokens that older builds may have persisted in plaintext.
+            fallbackPrefs.edit()
+                .remove("access_token")
+                .remove("refresh_token")
+                .remove("expires_at")
+                .remove("user_id")
+                .remove("user_email")
+                .remove("quick_login")
+                .apply()
+        }
+    }
+
+    private val secretsPersist: Boolean get() = encryptedPrefs != null
+
+    private fun readSecret(key: String): String? =
+        if (secretsPersist) encryptedPrefs!!.getString(key, null) else volatileSecrets[key]
+
+    private fun writeSecret(key: String, value: String?) {
+        if (secretsPersist) {
+            val editor = encryptedPrefs!!.edit()
+            if (value == null) editor.remove(key) else editor.putString(key, value)
+            editor.apply()
+        } else if (value == null) {
+            volatileSecrets.remove(key)
+        } else {
+            volatileSecrets[key] = value
+        }
+    }
+
+    private fun readSecretLong(key: String, default: Long): Long =
+        if (secretsPersist) encryptedPrefs!!.getLong(key, default)
+        else volatileSecrets[key]?.toLongOrNull() ?: default
+
+    private fun writeSecretLong(key: String, value: Long) {
+        if (secretsPersist) {
+            encryptedPrefs!!.edit().putLong(key, value).apply()
+        } else {
+            volatileSecrets[key] = value.toString()
+        }
+    }
+
+    private val secretKeys = listOf("access_token", "refresh_token", "expires_at", "user_id", "user_email", "quick_login")
+
+    private fun clearSecretKeys() {
+        if (secretsPersist) {
+            val editor = encryptedPrefs!!.edit()
+            secretKeys.forEach { editor.remove(it) }
+            editor.apply()
+        } else {
+            secretKeys.forEach { volatileSecrets.remove(it) }
+        }
     }
 
     // --- Auth session ------------------------------------------------------
     var accessToken: String?
-        get() = prefs.getString("access_token", null)
-        set(value) = prefs.edit().putString("access_token", value).apply()
+        get() = readSecret("access_token")
+        set(value) = writeSecret("access_token", value)
 
     var refreshToken: String?
-        get() = prefs.getString("refresh_token", null)
-        set(value) = prefs.edit().putString("refresh_token", value).apply()
+        get() = readSecret("refresh_token")
+        set(value) = writeSecret("refresh_token", value)
 
     var expiresAt: Long
-        get() = prefs.getLong("expires_at", 0L)
-        set(value) = prefs.edit().putLong("expires_at", value).apply()
+        get() = readSecretLong("expires_at", 0L)
+        set(value) = writeSecretLong("expires_at", value)
 
     var userId: String?
-        get() = prefs.getString("user_id", null)
-        set(value) = prefs.edit().putString("user_id", value).apply()
+        get() = readSecret("user_id")
+        set(value) = writeSecret("user_id", value)
 
     var userEmail: String?
-        get() = prefs.getString("user_email", null)
-        set(value) = prefs.edit().putString("user_email", value).apply()
+        get() = readSecret("user_email")
+        set(value) = writeSecret("user_email", value)
 
     val hasStoredSession: Boolean get() = !accessToken.isNullOrBlank() && !refreshToken.isNullOrBlank()
 
     fun saveSession(auth: AuthResponse) {
         val expires = auth.expiresAt?.takeIf { it > 0 }
             ?: (System.currentTimeMillis() / 1000 + auth.expiresIn)
-        prefs.edit()
-            .putString("access_token", auth.accessToken)
-            .putString("refresh_token", auth.refreshToken)
-            .putLong("expires_at", expires)
-            .putString("user_id", auth.user?.id)
-            .putString("user_email", auth.user?.email)
-            .apply()
+        if (secretsPersist) {
+            encryptedPrefs!!.edit()
+                .putString("access_token", auth.accessToken)
+                .putString("refresh_token", auth.refreshToken)
+                .putLong("expires_at", expires)
+                .putString("user_id", auth.user?.id)
+                .putString("user_email", auth.user?.email)
+                .apply()
+        } else {
+            volatileSecrets["access_token"] = auth.accessToken
+            volatileSecrets["refresh_token"] = auth.refreshToken
+            volatileSecrets["expires_at"] = expires.toString()
+            auth.user?.id?.let { volatileSecrets["user_id"] = it } ?: volatileSecrets.remove("user_id")
+            auth.user?.email?.let { volatileSecrets["user_email"] = it } ?: volatileSecrets.remove("user_email")
+        }
     }
 
     fun saveSession(auth: AuthSession, user: AuthUser? = null) {
         val expires = auth.expiresAt?.takeIf { it > 0 }
             ?: (System.currentTimeMillis() / 1000 + auth.expiresIn)
-        val editor = prefs.edit()
-            .putString("access_token", auth.accessToken)
-            .putString("refresh_token", auth.refreshToken)
-            .putLong("expires_at", expires)
-        if (user != null) {
-            editor.putString("user_id", user.id).putString("user_email", user.email)
+        if (secretsPersist) {
+            val editor = encryptedPrefs!!.edit()
+                .putString("access_token", auth.accessToken)
+                .putString("refresh_token", auth.refreshToken)
+                .putLong("expires_at", expires)
+            if (user != null) {
+                editor.putString("user_id", user.id).putString("user_email", user.email)
+            }
+            editor.apply()
+        } else {
+            volatileSecrets["access_token"] = auth.accessToken
+            volatileSecrets["refresh_token"] = auth.refreshToken
+            volatileSecrets["expires_at"] = expires.toString()
+            if (user != null) {
+                volatileSecrets["user_id"] = user.id
+                volatileSecrets["user_email"] = user.email ?: ""
+            }
         }
-        editor.apply()
     }
 
     fun clearSession() {
+        clearSecretKeys()
+        // Session-scoped non-sensitive flags live with the current storage.
         prefs.edit()
-            .remove("access_token")
-            .remove("refresh_token")
-            .remove("expires_at")
-            .remove("user_id")
-            .remove("user_email")
             .remove("seen_notifications")
             .remove("notif_poll_initialized")
             .remove("notif_poll_user")
             .apply()
+        if (!secretsPersist) {
+            fallbackPrefs.edit()
+                .remove("seen_notifications")
+                .remove("notif_poll_initialized")
+                .remove("notif_poll_user")
+                .apply()
+        }
     }
 
     // --- Quick sign-in ----------------------------------------------------
     fun readQuickLogin(): StoredQuickLogin? {
-        val raw = prefs.getString("quick_login", null) ?: return null
+        val raw = readSecret("quick_login") ?: return null
         return try {
             val parsed = json.decodeFromString<StoredQuickLogin>(raw)
             if (parsed.token.isBlank() || parsed.regNo.isBlank()) {
-                prefs.edit().remove("quick_login").apply()
+                writeSecret("quick_login", null)
                 return null
             }
             val expiry = parseIsoMillis(parsed.expiresAt)
             if (expiry != null && expiry <= System.currentTimeMillis()) {
-                prefs.edit().remove("quick_login").apply()
+                writeSecret("quick_login", null)
                 return null
             }
             parsed
         } catch (_: Throwable) {
-            prefs.edit().remove("quick_login").apply()
+            writeSecret("quick_login", null)
             null
         }
     }
 
     fun writeQuickLogin(entry: StoredQuickLogin) {
-        prefs.edit().putString("quick_login", json.encodeToString(entry)).apply()
+        writeSecret("quick_login", json.encodeToString(entry))
     }
 
     fun clearQuickLogin() {
-        prefs.edit().remove("quick_login").apply()
+        writeSecret("quick_login", null)
     }
 
     /** Stable random installation id for the quick-login Edge Function. */
@@ -156,6 +243,11 @@ class SessionStore(context: Context) {
         get() = prefs.getBoolean("session_replaced", false)
         set(value) = prefs.edit().putBoolean("session_replaced", value).apply()
 
+    /** True when the password was changed but the profile flag could not be cleared yet. */
+    var passwordSyncPending: Boolean
+        get() = prefs.getBoolean("password_sync_pending", false)
+        set(value) = prefs.edit().putBoolean("password_sync_pending", value).apply()
+
     fun consumeSessionExpired(): Boolean {
         val v = sessionExpiredFlag
         if (v) sessionExpiredFlag = false
@@ -185,6 +277,11 @@ class SessionStore(context: Context) {
         get() = prefs.getBoolean("notif_poll_initialized", false)
         set(value) = prefs.edit().putBoolean("notif_poll_initialized", value).apply()
 
+    /** Whether the system notification permission prompt has already been shown once. */
+    var notificationPermissionAsked: Boolean
+        get() = prefs.getBoolean("notif_permission_asked", false)
+        set(value) = prefs.edit().putBoolean("notif_permission_asked", value).apply()
+
     var notificationPollUserId: String?
         get() = prefs.getString("notif_poll_user", null)
         set(value) = prefs.edit().putString("notif_poll_user", value).apply()
@@ -197,8 +294,8 @@ class SessionStore(context: Context) {
         val editor = prefs.edit()
         prefs.all.keys.filter { it.startsWith("deadline:") }.forEach { editor.remove(it) }
         editor.remove("session_expired").remove("session_replaced")
-        if (!keepQuickLogin) editor.remove("quick_login")
         editor.apply()
+        if (!keepQuickLogin) clearQuickLogin()
     }
 
     companion object {

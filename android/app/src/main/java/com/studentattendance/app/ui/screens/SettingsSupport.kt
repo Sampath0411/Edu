@@ -1,7 +1,9 @@
 package com.studentattendance.app.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -32,7 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +65,8 @@ import com.studentattendance.app.util.initialsOf
 import com.studentattendance.app.util.validateNewPassword
 import com.studentattendance.app.data.Profile
 import com.studentattendance.app.data.Section
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal fun notificationsEnabled(context: Context): Boolean {
     val nm = NotificationManagerCompat.from(context)
@@ -72,6 +76,15 @@ internal fun notificationsEnabled(context: Context): Boolean {
     } else {
         true
     }
+}
+
+internal fun findActivity(context: Context): Activity? {
+    var current: Context? = context
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
 }
 
 internal fun openNotificationSettings(context: Context) {
@@ -180,7 +193,9 @@ private fun studentQrBitmap(payload: String, size: Int = 512): Bitmap? = try {
 internal fun StudentQrCard(profile: Profile) {
     val c = AppTheme.colors
     val payload = "student-attendance:student:${profile.regNo}"
-    val bitmap = remember(profile.regNo) { studentQrBitmap(payload) }
+    val bitmap by produceState<Bitmap?>(initialValue = null, profile.regNo, payload) {
+        value = withContext(Dispatchers.Default) { studentQrBitmap(payload) }
+    }
     Text(
         "Student profile and QR",
         fontFamily = BodyFont,
@@ -201,9 +216,10 @@ internal fun StudentQrCard(profile: Profile) {
                     .padding(6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (bitmap != null) {
+                val currentBitmap = bitmap
+                if (currentBitmap != null) {
                     Image(
-                        bitmap = bitmap.asImageBitmap(),
+                        bitmap = currentBitmap.asImageBitmap(),
                         contentDescription = "QR code for ${profile.regNo}",
                         modifier = Modifier.fillMaxWidth(),
                     )

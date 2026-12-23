@@ -80,12 +80,16 @@ export default function StudentAttendancePage() {
     warning: attendanceQuery.data?.warning_threshold ?? settings.warning_threshold,
   };
 
-  const pendingByRecord = useMemo(() => {
-    const map = new Map<string, 'pending' | 'approved' | 'rejected'>();
+  const latestDisputeByRecord = useMemo(() => {
+    const map = new Map<string, { status: 'pending' | 'approved' | 'rejected'; createdAt: number }>();
     for (const d of disputesQuery.data ?? []) {
-      if (!map.has(d.record_id) || d.status === 'pending') map.set(d.record_id, d.status);
+      const current = map.get(d.record_id);
+      const createdAt = Date.parse(d.created_at);
+      if (!current || createdAt >= current.createdAt) {
+        map.set(d.record_id, { status: d.status, createdAt });
+      }
     }
-    return map;
+    return new Map([...map.entries()].map(([recordId, value]) => [recordId, value.status]));
   }, [disputesQuery.data]);
 
   const disputeMutation = useMutation({
@@ -109,17 +113,16 @@ export default function StudentAttendancePage() {
     setDisputeTarget({ recordId, label: `${subjectName} · ${formatDate(session.date, 'short')}, period ${session.period_no}` });
   }
 
-  const historyByDate = useMemo(() => {
+  const visibleHistoryByDate = useMemo(() => {
     const groups = new Map<string, HistorySession[]>();
-    for (const session of historyQuery.data ?? []) {
+    for (const session of (historyQuery.data ?? []).slice(0, visibleCount)) {
       const list = groups.get(session.date) ?? [];
       list.push(session);
       groups.set(session.date, list);
     }
     return [...groups.entries()];
-  }, [historyQuery.data]);
+  }, [historyQuery.data, visibleCount]);
 
-  const disputedIds = useMemo(() => new Set((disputesQuery.data ?? []).map((d) => d.record_id)), [disputesQuery.data]);
   const subjectName = (session: HistorySession) => session.subjects?.name ?? 'Class';
 
   const loading = attendanceQuery.isLoading || historyQuery.isLoading;
@@ -278,13 +281,13 @@ export default function StudentAttendancePage() {
             <SectionTitle title="Class history" subtitle="Tap an absent class to dispute it." />
             {historyQuery.isError ? (
               <ErrorState message="Your class history could not be loaded." onRetry={() => void historyQuery.refetch()} />
-            ) : historyByDate.length === 0 ? (
+            ) : (historyQuery.data ?? []).length === 0 ? (
               <Card>
                 <EmptyState icon={History} title="No classes yet" description="Classes appear here as soon as they are marked." />
               </Card>
             ) : (
               <div className="space-y-5">
-                {historyByDate.map(([date, sessions]) => (
+                {visibleHistoryByDate.map(([date, sessions]) => (
                   <div key={date}>
                     <h3 className="mb-2 px-1 text-sm font-semibold text-muted">{formatDate(date, 'weekday')}</h3>
                     <Card>
@@ -293,9 +296,12 @@ export default function StudentAttendancePage() {
                           const status = effectiveStatus(session);
                           const record = session.attendance_records?.[0] ?? null;
                           const cancelled = session.status !== 'held';
-                          const pending = record ? pendingByRecord.get(record.id) : undefined;
-                          const canDispute = status === 'absent' && session.status === 'held' && record && pending !== 'pending' && !disputedIds.has(record.id);
-                          const alreadyDisputed = Boolean(record && disputedIds.has(record.id));
+                          const disputeStatus = record ? latestDisputeByRecord.get(record.id) : undefined;
+                          const canDispute =
+                            status === 'absent' &&
+                            session.status === 'held' &&
+                            record &&
+                            (!disputeStatus || disputeStatus === 'rejected');
                           return (
                             <li key={session.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
                               <div className="w-8 shrink-0 text-center">
@@ -325,18 +331,31 @@ export default function StudentAttendancePage() {
                                 ) : status ? (
                                   <>
                                     <StatusPill status={status} mutedText={!record ? 'not marked' : undefined} />
-                                    {alreadyDisputed ? (
-                                      <Badge tone={pending === 'pending' ? 'warning' : pending === 'approved' ? 'safe' : 'danger'}>
-                                        {pending === 'pending' ? 'Dispute pending' : pending === 'approved' ? 'Dispute approved' : 'Dispute rejected'}
+                                    {disputeStatus ? (
+                                      <Badge
+                                        tone={
+                                          disputeStatus === 'pending'
+                                            ? 'warning'
+                                            : disputeStatus === 'approved'
+                                              ? 'safe'
+                                              : 'danger'
+                                        }
+                                      >
+                                        {disputeStatus === 'pending'
+                                          ? 'Dispute pending'
+                                          : disputeStatus === 'approved'
+                                            ? 'Dispute approved'
+                                            : 'Dispute rejected'}
                                       </Badge>
-                                    ) : canDispute && record ? (
+                                    ) : null}
+                                    {canDispute && record ? (
                                       <Button
                                         variant="ghost"
                                         size="sm"
                                         icon={MessageSquareWarning}
                                         onClick={() => openDispute(session, record.id, subjectName(session))}
                                       >
-                                        Dispute
+                                        {disputeStatus === 'rejected' ? 'Dispute again' : 'Dispute'}
                                       </Button>
                                     ) : null}
                                   </>
@@ -398,7 +417,11 @@ export default function StudentAttendancePage() {
             only have one open dispute per class.
           </Notice>
           {disputeError ? <Notice tone="danger">{disputeError}</Notice> : null}
-          <Field label="What happened?" htmlFor="dispute-message" hint="Example: I was present in period 2 but my roll number was skipped." error={disputeMessage.length > 1000 ? 'Keep it under 1000 characters.' : null}>
+          <Field
+            label="What happened?"
+            htmlFor="dispute-message"
+            hint={`${disputeMessage.length}/1000 characters. Example: I was present in period 2 but my roll number was skipped.`}
+          >
             <Textarea
               id="dispute-message"
               value={disputeMessage}

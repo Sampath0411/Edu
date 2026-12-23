@@ -38,6 +38,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,11 +102,43 @@ import com.studentattendance.app.util.statusLabel
 import com.studentattendance.app.util.toTimeInput
 import com.studentattendance.app.util.todayIn
 import com.studentattendance.app.util.validateTimeRange
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+
+private val CustomFormSaver = listSaver<CustomFormState, String>(
+    save = { listOf(it.subjectId, it.periodNo, it.startTime, it.endTime, it.room, it.isSubstitute.toString()) },
+    restore = { parts ->
+        if (parts.size < 6) CustomFormState()
+        else CustomFormState(
+            subjectId = parts[0],
+            periodNo = parts[1],
+            startTime = parts[2],
+            endTime = parts[3],
+            room = parts[4],
+            isSubstitute = parts[5].toBoolean(),
+        )
+    },
+)
+
+private val MarksMapSaver = listSaver<Map<String, String>, String>(
+    save = { marks -> marks.entries.flatMap { listOf(it.key, it.value) } },
+    restore = { flat -> flat.chunked(2).mapNotNull { if (it.size < 2) null else it[0] to it[1] }.toMap() },
+)
+
+private val NullableMarksMapSaver = listSaver<Map<String, String>?, String>(
+    save = { marks ->
+        if (marks == null) listOf("null")
+        else listOf("map") + marks.entries.flatMap { listOf(it.key, it.value) }
+    },
+    restore = { flat ->
+        if (flat.firstOrNull() != "map") null
+        else flat.drop(1).chunked(2).mapNotNull { if (it.size < 2) null else it[0] to it[1] }.toMap()
+    },
+)
 
 @Composable
 fun MarkScreen(vm: AppViewModel, state: AppUiState) {
@@ -128,16 +162,17 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
     }
 
     val today = todayIn(state.settings.timezone)
-    val dateState = remember { mutableStateOf(today) }
+    val dateState = rememberSaveable { mutableStateOf(today) }
     var date by dateState
-    var customMode by remember { mutableStateOf(false) }
-    var chosenSlotId by remember { mutableStateOf("") }
-    val customState = remember { mutableStateOf(CustomFormState()) }
+    var customMode by rememberSaveable { mutableStateOf(false) }
+    var chosenSlotId by rememberSaveable { mutableStateOf("") }
+    val customState = rememberSaveable(stateSaver = CustomFormSaver) { mutableStateOf(CustomFormState()) }
     var custom by customState
-    var marks by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var queuedBaseline by remember { mutableStateOf<Map<String, String>?>(null) }
-    var search by remember { mutableStateOf("") }
-    var reasonNote by remember { mutableStateOf("") }
+    var marks by rememberSaveable(stateSaver = MarksMapSaver) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var queuedBaseline by rememberSaveable(stateSaver = NullableMarksMapSaver) { mutableStateOf<Map<String, String>?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var reasonNote by rememberSaveable { mutableStateOf("") }
+    var initializedIdentity by rememberSaveable { mutableStateOf<String?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val datePickerOpenState = remember { mutableStateOf(false) }
@@ -161,6 +196,8 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
     val holidaysHandle = useAsync("mark-holidays", state.dataVersion) {
         try {
             vm.api.fetchHolidays()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             emptyList()
         }
@@ -174,6 +211,8 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
     val overviewHandle = useAsync("mark-overview", sectionId, state.dataVersion) {
         try {
             vm.api.getSectionOverview(sectionId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             null
         }
@@ -181,15 +220,19 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
     val enrollmentsHandle = useAsync("mark-enrollments", sectionId, state.dataVersion) {
         try {
             vm.api.fetchSectionEnrollments(sectionId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             null
         }
     }
 
-    val pendingCount by produceState(0, state.dataVersion) {
+    val pendingCount by produceState(0, state.dataVersion, profile.id) {
         while (true) {
             value = try {
-                withContext(Dispatchers.IO) { vm.container.offlineQueue.count() }
+                withContext(Dispatchers.IO) { vm.container.offlineQueue.count(profile.id) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 0
             }
@@ -289,7 +332,17 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
         }
     }
 
-    val existingSession: ClassSession? = if (sessionInput == null) null else daySessions.firstOrNull { it.periodNo == sessionInput.periodNo }
+    val existingSession: ClassSession? = if (sessionInput == null) {
+        null
+    } else {
+        // Match the same class: same subject + period, and same timetable slot
+        // when both the chosen slot and the stored session carry one.
+        daySessions.firstOrNull { session ->
+            session.subjectId == sessionInput.subjectId &&
+                session.periodNo == sessionInput.periodNo &&
+                (sessionInput.slotId == null || session.slotId == null || session.slotId == sessionInput.slotId)
+        } ?: daySessions.firstOrNull { it.periodNo == sessionInput.periodNo && it.subjectId == sessionInput.subjectId }
+    }
     val existingHeld = existingSession?.status == "held"
 
     val recordByStudent: Map<String, String> = remember(dayRecords, existingSession) {
@@ -300,26 +353,21 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
         recordByStudent.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
     }
 
-    val loadKey = listOf(
+    val classKey = if (activeSlot != null) {
+        "slot:${activeSlot.id}"
+    } else {
+        "custom:${customEffective.subjectId}:${customEffective.periodNo}:${customEffective.startTime}:${customEffective.endTime}:${customEffective.room}:${customEffective.isSubstitute}"
+    }
+    val rosterSig = rosterForDate.joinToString(",") { it.id }
+    val identityKey = listOf(
         date,
-        if (activeSlot != null) "slot:${activeSlot.id}" else "custom:${customEffective.subjectId}:${customEffective.periodNo}:${customEffective.startTime}:${customEffective.endTime}:${customEffective.room}:${customEffective.isSubstitute}",
+        classKey,
         existingSession?.id ?: "new",
         existingSession?.status ?: "none",
-        rosterForDate.joinToString(",") { it.id },
-        recordSig,
+        rosterSig,
     ).joinToString("|")
-
-    LaunchedEffect(loadKey) {
-        if (sessionInput == null || rosterForDate.isEmpty()) return@LaunchedEffect
-        val next = mutableMapOf<String, String>()
-        for (student in rosterForDate) {
-            next[student.id] = if (existingHeld) (recordByStudent[student.id] ?: "present") else "present"
-        }
-        marks = next
-        queuedBaseline = null
-        reasonNote = ""
-        formError = null
-    }
+    val recordsReady = recordsHandle.state is Async.Success
+    val sessionsReady = sessionsHandle.state is Async.Success
 
     val baselineFor: (String) -> String = { studentId ->
         val queued = queuedBaseline
@@ -327,6 +375,26 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
             queued != null -> queued[studentId] ?: "present"
             existingHeld -> recordByStudent[studentId] ?: "present"
             else -> "present"
+        }
+    }
+    val dirty = rosterForDate.any { (marks[it.id] ?: "present") != baselineFor(it.id) }
+
+    LaunchedEffect(identityKey, recordSig, recordsReady, sessionsReady) {
+        if (!recordsReady || !sessionsReady) return@LaunchedEffect
+        if (sessionInput == null || rosterForDate.isEmpty()) return@LaunchedEffect
+        val identityChanged = initializedIdentity != identityKey
+        // Background refreshes (recordSig changes) must never wipe unsaved edits.
+        if (!identityChanged && dirty) return@LaunchedEffect
+        val next = mutableMapOf<String, String>()
+        for (student in rosterForDate) {
+            next[student.id] = if (existingHeld) (recordByStudent[student.id] ?: "present") else "present"
+        }
+        marks = next
+        if (identityChanged) {
+            queuedBaseline = null
+            reasonNote = ""
+            formError = null
+            initializedIdentity = identityKey
         }
     }
 
@@ -347,10 +415,11 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
     val absentCount = counts.second
     val excusedCount = counts.third
 
-    val dirty = rosterForDate.any { (marks[it.id] ?: "present") != baselineFor(it.id) }
     val hasAnyRecord = recordByStudent.isNotEmpty()
     val missingRecordsOnHeld = existingHeld && !hasAnyRecord
     val canSave = sessionInput != null &&
+        recordsReady &&
+        sessionsReady &&
         customError == null &&
         rosterForDate.isNotEmpty() &&
         (dirty || !existingHeld || !hasAnyRecord)
@@ -423,6 +492,8 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
                 stateDialog = null
                 queuedBaseline = null
                 vm.bumpDataVersion()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 stateError = if (!isCurrentlyOnline(context)) {
                     "You appear to be offline. Connect to the internet and try again."
@@ -465,6 +536,8 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
                     queuedBaseline = records.associate { it.studentId to it.status }
                     BackgroundScheduler.scheduleOfflineSync(context)
                     vm.toast("Saved on this device. It will sync automatically when you are back online.")
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (queueError: Throwable) {
                     formError = errorMessage(queueError, "Could not save the attendance on this device.")
                 }
@@ -486,6 +559,8 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
                         queuedBaseline = null
                         reasonNote = ""
                         vm.bumpDataVersion()
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (error: Throwable) {
                         if (isNetworkError(error)) queueForLater()
                         else formError = errorMessage(error, "Could not save attendance.")

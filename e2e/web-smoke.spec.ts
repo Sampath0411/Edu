@@ -20,6 +20,25 @@ interface PageProblem {
 const IGNORE_EDGE_CORS = process.env.E2E_IGNORE_EDGE_CORS === '1';
 const EXPECT_SYNC = process.env.E2E_EXPECT_SYNC === '1';
 
+// Demo credentials come from supabase/seed.sql. Override per role with env
+// vars when testing against an environment whose accounts have rotated
+// passwords (never commit real credentials).
+const DEMO_PASSWORD = 'Attendance@2026';
+const CREDENTIALS = {
+  student: {
+    regNo: process.env.E2E_STUDENT_REG ?? '23CS101',
+    password: process.env.E2E_STUDENT_PASSWORD ?? DEMO_PASSWORD,
+  },
+  cr: {
+    regNo: process.env.E2E_CR_REG ?? '23CS003',
+    password: process.env.E2E_CR_PASSWORD ?? DEMO_PASSWORD,
+  },
+  admin: {
+    regNo: process.env.E2E_ADMIN_REG ?? 'ADMIN001',
+    password: process.env.E2E_ADMIN_PASSWORD ?? DEMO_PASSWORD,
+  },
+} as const;
+
 function watchPage(page: Page, problems: PageProblem[]) {
   page.on('pageerror', (error) => {
     problems.push({ page: page.url(), text: `pageerror: ${error.message}` });
@@ -113,11 +132,11 @@ test.describe('web smoke (read-only)', () => {
     expect(problems, JSON.stringify(problems, null, 2)).toEqual([]);
   });
 
-  test('student pages (23CS101)', async ({ page }) => {
+  test(`student pages (${CREDENTIALS.student.regNo})`, async ({ page }) => {
     const problems: PageProblem[] = [];
     watchPage(page, problems);
 
-    await signIn(page, '23CS101', 'Attendance@2026');
+    await signIn(page, CREDENTIALS.student.regNo, CREDENTIALS.student.password);
     await settle(page);
     expect(new URL(page.url()).pathname).toBe('/');
     await assertHealthy(page, 'student home');
@@ -162,12 +181,16 @@ test.describe('web smoke (read-only)', () => {
     expect(problems, JSON.stringify(problems, null, 2)).toEqual([]);
   });
 
-  test('CR pages (23CS001)', async ({ page }) => {
+  test(`CR pages (${CREDENTIALS.cr.regNo})`, async ({ page }) => {
     const problems: PageProblem[] = [];
     watchPage(page, problems);
 
-    await signIn(page, '23CS001', 'Attendance@2026');
+    await signIn(page, CREDENTIALS.cr.regNo, CREDENTIALS.cr.password);
     await settle(page);
+    test.skip(
+      new URL(page.url()).pathname === '/change-password',
+      `CR account ${CREDENTIALS.cr.regNo} must change its password first; set E2E_CR_REG and E2E_CR_PASSWORD to a ready CR account.`,
+    );
     expect(new URL(page.url()).pathname).toBe('/mark');
     await assertHealthy(page, 'cr mark');
     await shot(page, '09_cr_mark_dark.png');
@@ -200,11 +223,11 @@ test.describe('web smoke (read-only)', () => {
     expect(problems, JSON.stringify(problems, null, 2)).toEqual([]);
   });
 
-  test('admin pages (ADMIN001)', async ({ page }) => {
+  test(`admin pages (${CREDENTIALS.admin.regNo})`, async ({ page }) => {
     const problems: PageProblem[] = [];
     watchPage(page, problems);
 
-    await signIn(page, 'ADMIN001', 'Attendance@2026');
+    await signIn(page, CREDENTIALS.admin.regNo, CREDENTIALS.admin.password);
     await settle(page);
     expect(new URL(page.url()).pathname).toBe('/admin');
     await assertHealthy(page, 'admin students');

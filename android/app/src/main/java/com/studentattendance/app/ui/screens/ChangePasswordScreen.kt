@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,7 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,21 +59,19 @@ import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
 import com.studentattendance.app.ui.theme.appBackground
 import com.studentattendance.app.util.checkPassword
-import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.passwordStrength
 import com.studentattendance.app.util.validateNewPassword
-import kotlinx.coroutines.launch
 
 @Composable
 fun ChangePasswordScreen(vm: AppViewModel, state: AppUiState) {
     val c = AppTheme.colors
-    val scope = rememberCoroutineScope()
-    var current by remember { mutableStateOf("") }
-    var next by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var current by rememberSaveable { mutableStateOf("") }
+    var next by rememberSaveable { mutableStateOf("") }
+    var confirm by rememberSaveable { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
     var signingOut by remember { mutableStateOf(false) }
+    val error = localError ?: state.passwordChangeError
+    val busy = state.passwordChangeBusy
 
     val checks = checkPassword(next)
     val strength = passwordStrength(next)
@@ -84,35 +83,28 @@ fun ChangePasswordScreen(vm: AppViewModel, state: AppUiState) {
     val strengthColors = listOf(c.danger, c.danger, c.warning, c.accent, c.safe)
 
     fun submit() {
-        error = null
+        if (busy) return
+        localError = null
+        vm.clearPasswordChangeError()
         if (current.isEmpty()) {
-            error = "Enter your current (temporary) password."
+            localError = "Enter your current (temporary) password."
             return
         }
-        validateNewPassword(next)?.let { error = it; return }
+        validateNewPassword(next)?.let { localError = it; return }
         if (next == current) {
-            error = "Choose a new password that is different from your current one."
+            localError = "Choose a new password that is different from your current one."
             return
         }
         if (next != confirm) {
-            error = "The two passwords do not match."
+            localError = "The two passwords do not match."
             return
         }
         val lower = next.lowercase()
         if (lower.contains("attendance@2026") || lower == "password") {
-            error = "Choose a password that is not easy to guess."
+            localError = "Choose a password that is not easy to guess."
             return
         }
-        busy = true
-        scope.launch {
-            try {
-                vm.changePassword(current, next)
-            } catch (e: Throwable) {
-                error = errorMessage(e, "Could not change your password. Please try again.")
-            } finally {
-                busy = false
-            }
-        }
+        vm.changePassword(current, next)
     }
 
     Box(Modifier.fillMaxSize().appBackground()) {
@@ -121,6 +113,7 @@ fun ChangePasswordScreen(vm: AppViewModel, state: AppUiState) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
+                .imePadding()
                 .padding(horizontal = 16.dp)
                 .padding(top = 12.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -167,6 +160,21 @@ fun ChangePasswordScreen(vm: AppViewModel, state: AppUiState) {
 
                 if (error != null) {
                     Notice(error ?: "", tone = "danger")
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (state.passwordSyncPending) {
+                    Notice(
+                        "Your password was changed. Finish clearing the temporary-password flag on your profile.",
+                        tone = "warning",
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    AppButton(
+                        text = "Retry profile update",
+                        onClick = { vm.retryCompletePasswordChange() },
+                        variant = ButtonVariant.SECONDARY,
+                        size = ButtonSize.SM,
+                        loading = busy,
+                    )
                     Spacer(Modifier.height(14.dp))
                 }
 
@@ -270,13 +278,9 @@ fun ChangePasswordScreen(vm: AppViewModel, state: AppUiState) {
             AppButton(
                 text = "Sign out instead",
                 onClick = {
-                    signingOut = true
-                    scope.launch {
-                        try {
-                            vm.signOutInternal()
-                        } finally {
-                            signingOut = false
-                        }
+                    if (!signingOut) {
+                        signingOut = true
+                        vm.signOut()
                     }
                 },
                 variant = ButtonVariant.GHOST,

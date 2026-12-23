@@ -120,8 +120,8 @@ export default function ReportsPage() {
   const rangeError = useMemo(() => {
     if (!isValidIsoDate(from) || !isValidIsoDate(to)) return 'Choose a valid start and end date.';
     if (from > to) return 'The start date must be on or before the end date.';
-    if (rangeDays(from, to) > 366) return 'Reports can cover at most one year at a time.';
-    if (to > addDays(today, 1)) return 'The end date cannot be in the future.';
+    if (rangeDays(from, to) + 1 > 366) return 'Reports can cover at most one year (366 days) at a time.';
+    if (to > today) return 'The end date cannot be in the future.';
     return null;
   }, [from, to, today]);
 
@@ -176,11 +176,11 @@ export default function ReportsPage() {
   }, [report, thresholds]);
 
   async function handleExport(kind: 'excel' | 'pdf') {
-    if (!report) return;
+    if (!report || !sectionQuery.data) return;
     setExporting(kind);
     try {
       const meta = {
-        sectionName: sectionQuery.data?.name ?? 'Section',
+        sectionName: sectionQuery.data.name,
         from: report.from,
         to: report.to,
         threshold: report.threshold,
@@ -201,6 +201,15 @@ export default function ReportsPage() {
   const activePreset = preset !== 'custom' ? preset : null;
 
   // Admin with no sections yet -------------------------------------------------
+  if (isAdmin && sectionsQuery.isError) {
+    return (
+      <div>
+        <PageHeading eyebrow="Reports" title="Attendance reports" />
+        <ErrorState message="Sections could not be loaded." onRetry={() => void sectionsQuery.refetch()} />
+      </div>
+    );
+  }
+
   if (isAdmin && sectionsQuery.isSuccess && (sectionsQuery.data ?? []).length === 0) {
     return (
       <div>
@@ -250,7 +259,7 @@ export default function ReportsPage() {
               size="sm"
               icon={FileSpreadsheet}
               loading={exporting === 'excel'}
-              disabled={!report || Boolean(exporting) || Boolean(rangeError)}
+              disabled={!report || !sectionQuery.data || Boolean(exporting) || Boolean(rangeError)}
               onClick={() => void handleExport('excel')}
             >
               Excel
@@ -260,7 +269,7 @@ export default function ReportsPage() {
               size="sm"
               icon={FileText}
               loading={exporting === 'pdf'}
-              disabled={!report || Boolean(exporting) || Boolean(rangeError)}
+              disabled={!report || !sectionQuery.data || Boolean(exporting) || Boolean(rangeError)}
               onClick={() => void handleExport('pdf')}
             >
               PDF
@@ -350,6 +359,13 @@ export default function ReportsPage() {
         ) : null}
       </Card>
 
+      {sectionQuery.isError ? (
+        <ErrorState
+          message="Section details could not be loaded, so the export is disabled. Try again before exporting."
+          onRetry={() => void sectionQuery.refetch()}
+        />
+      ) : null}
+
       {rangeError ? null : reportQuery.isLoading ? (
         <div className="space-y-4">
           <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
@@ -426,7 +442,7 @@ export default function ReportsPage() {
 
           {/* Subject averages */}
           <section aria-labelledby="subjects-heading">
-            <SectionTitle title="Subjects" subtitle="How the whole section is doing in each subject." />
+            <SectionTitle id="subjects-heading" title="Subjects" subtitle="How the whole section is doing in each subject." />
             {report.subjects.length === 0 ? (
               <Card>
                 <EmptyState icon={BookOpen} title="No subjects yet" description="Add subjects to this section to see per-subject averages." />
@@ -477,6 +493,7 @@ export default function ReportsPage() {
           {/* Matrix */}
           <section aria-labelledby="matrix-heading">
             <SectionTitle
+              id="matrix-heading"
               title="Student matrix"
               subtitle="Each cell shows attended/held and the percentage. Scroll sideways to see every subject."
               action={

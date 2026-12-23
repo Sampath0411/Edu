@@ -28,13 +28,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
+
+/** Lets inputs rendered inside [Field] announce the field's label to accessibility services. */
+internal val LocalFieldLabel = compositionLocalOf<String?> { null }
 
 @Composable
 fun Field(
@@ -47,7 +57,9 @@ fun Field(
     val c = AppTheme.colors
     Column(modifier = modifier.fillMaxWidth()) {
         Text(label, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = c.ink2, modifier = Modifier.padding(bottom = 6.dp))
-        content()
+        CompositionLocalProvider(LocalFieldLabel provides label) {
+            content()
+        }
         if (error != null) {
             Text(error, fontFamily = BodyFont, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = c.danger, modifier = Modifier.padding(top = 6.dp))
         } else if (hint != null) {
@@ -92,10 +104,19 @@ fun AppInput(
     trailingIcon: (@Composable () -> Unit)? = null,
     isError: Boolean = false,
 ) {
+    val fieldLabel = LocalFieldLabel.current
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (fieldLabel != null) {
+                    Modifier.semantics { contentDescription = fieldLabel }
+                } else {
+                    Modifier
+                },
+            ),
         enabled = enabled,
         placeholder = placeholder?.let { { Text(it, fontFamily = BodyFont) } },
         singleLine = singleLine,
@@ -131,7 +152,7 @@ fun AppPasswordField(
         placeholder = placeholder,
         enabled = enabled,
         singleLine = true,
-        keyboardOptions = keyboardOptions,
+        keyboardOptions = keyboardOptions.copy(keyboardType = KeyboardType.Password),
         keyboardActions = keyboardActions,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         isError = isError,
@@ -158,7 +179,15 @@ fun SwitchRow(
 ) {
     val c = AppTheme.colors
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = 10.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onChange,
+            )
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -170,7 +199,7 @@ fun SwitchRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onChange,
+            onCheckedChange = null,
             enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = if (c.isDark) c.ink else Color.White,

@@ -112,13 +112,20 @@ class SupabaseService(
             query = listOf("grant_type" to "refresh_token"),
         )
         if (status !in 200..299) {
-            store.clearSession()
-            throw ApiException("Your session has expired. Sign in again.", status = 401)
+            // Only a definitive rejection of the refresh token means the stored
+            // session is dead. Rate limits/server hiccups are retryable and
+            // must keep the tokens so a later attempt can succeed.
+            if (status == 400 || status == 401 || status == 403) {
+                store.clearSession()
+                throw ApiException("Your session has expired. Sign in again.", status = 401)
+            }
+            throw ApiException("Could not refresh your session right now. Please try again.", status = status)
         }
         val auth = try {
             json.decodeFromString<AuthResponse>(raw)
         } catch (_: Throwable) {
-            throw ApiException("Your session has expired. Sign in again.", status = 401)
+            // Malformed success response is not proof the refresh token is invalid.
+            throw ApiException("Could not refresh your session right now. Please try again.", status = 0)
         }
         store.saveSession(auth)
         return auth.accessToken
@@ -207,12 +214,24 @@ class SupabaseService(
             useAccessToken -> accessToken()
             else -> null
         }
-        val (status, raw) = execute(
+        val url = "$baseUrl/functions/v1/$name"
+        var (status, raw) = execute(
             method = "POST",
-            url = "$baseUrl/functions/v1/$name",
+            url = url,
             headers = baseHeaders(token),
             body = payload.toString(),
         )
+        if (status == 401 && accessTokenOverride == null && useAccessToken && !bearerAnon) {
+            val fresh = accessToken(forceRefresh = true)
+            val retry = execute(
+                method = "POST",
+                url = url,
+                headers = baseHeaders(fresh),
+                body = payload.toString(),
+            )
+            status = retry.first
+            raw = retry.second
+        }
         if (status !in 200..299) throw parseError(status, raw, "The request could not be completed.")
         raw
     }

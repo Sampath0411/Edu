@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -74,6 +74,85 @@ const SECTION_TABS: { value: SectionTab; label: string; icon: typeof Users }[] =
   { value: 'notices', label: 'Notices', icon: Megaphone },
 ];
 
+interface DisputeDecision {
+  dispute: RepDisputeRow;
+  approve: boolean;
+}
+
+function DisputeCard({
+  dispute,
+  timezone,
+  resolving,
+  onDecision,
+}: {
+  dispute: RepDisputeRow;
+  timezone: string;
+  resolving: boolean;
+  onDecision: (decision: DisputeDecision) => void;
+}) {
+  const record = dispute.attendance_records;
+  const session = record?.class_sessions ?? null;
+  const student = record?.profiles ?? null;
+  const subject = session?.subjects?.name ?? 'Class';
+  return (
+    <Card as="li" className="p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-semibold text-ink">
+            {student?.full_name ?? 'Student'}
+            {student?.reg_no ? <span className="ml-2 font-mono text-xs font-medium text-muted">{student.reg_no}</span> : null}
+          </p>
+          <p className="mt-0.5 text-sm text-muted">
+            {subject}
+            {session ? ` · ${formatDate(session.date, 'medium')}, period ${session.period_no}` : ''}
+          </p>
+        </div>
+        {dispute.status === 'pending' ? (
+          <Badge tone="warning" dot>
+            Needs review
+          </Badge>
+        ) : dispute.status === 'approved' ? (
+          <Badge tone="safe" dot>
+            Approved
+          </Badge>
+        ) : (
+          <Badge tone="danger" dot>
+            Rejected
+          </Badge>
+        )}
+      </div>
+      <p className="mt-2.5 rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm leading-relaxed text-ink-2">“{dispute.message}”</p>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-muted">
+          Sent {formatTimestamp(dispute.created_at, timezone)}
+          {dispute.resolved_at ? ` · reviewed ${formatTimestamp(dispute.resolved_at, timezone)}` : ''}
+        </p>
+        {dispute.status === 'pending' ? (
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={X}
+              disabled={resolving}
+              onClick={() => onDecision({ dispute, approve: false })}
+            >
+              Reject
+            </Button>
+            <Button
+              size="sm"
+              icon={Check}
+              disabled={resolving}
+              onClick={() => onDecision({ dispute, approve: true })}
+            >
+              Approve
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
 export default function RepSectionPage() {
   const { profile, settings } = useAuth();
   const sectionId = profile?.section_id ?? null;
@@ -89,7 +168,8 @@ export default function RepSectionPage() {
 
   const [filter, setFilter] = useState<RosterFilter>('all');
   const [search, setSearch] = useState('');
-  const [decision, setDecision] = useState<{ dispute: RepDisputeRow; approve: boolean } | null>(null);
+  const [decision, setDecision] = useState<DisputeDecision | null>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   // --- Roster management (CR / LR: add, move, remove students) --------------
   const [addOpen, setAddOpen] = useState(false);
@@ -100,6 +180,7 @@ export default function RepSectionPage() {
   const [addedResult, setAddedResult] = useState<RepAddStudentResult | null>(null);
   const [manageStudent, setManageStudent] = useState<OverviewStudent | null>(null);
   const [moveTarget, setMoveTarget] = useState('');
+  const [moveConfirm, setMoveConfirm] = useState<{ student: OverviewStudent; targetSectionId: string } | null>(null);
   const [removeStudent, setRemoveStudent] = useState<OverviewStudent | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
@@ -139,12 +220,14 @@ export default function RepSectionPage() {
     onSuccess: async (_data, variables) => {
       const sectionName = (sectionsQuery.data ?? []).find((s) => s.id === variables.targetSectionId)?.name ?? 'the new section';
       const student = manageStudent;
+      setMoveConfirm(null);
       setManageStudent(null);
       setMoveTarget('');
       toast(`${student?.full_name ?? 'Student'} was moved to ${sectionName}.`, 'success');
       await refreshRoster();
     },
     onError: (error) => {
+      setMoveConfirm(null);
       toast(errorMessage(error, 'Could not move the student.'), 'error');
     },
   });
@@ -218,6 +301,18 @@ export default function RepSectionPage() {
   function selectTab(next: SectionTab) {
     setSearchParams(next === 'overview' ? {} : { tab: next }, { replace: true });
     window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % SECTION_TABS.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + SECTION_TABS.length) % SECTION_TABS.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = SECTION_TABS.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    selectTab(SECTION_TABS[nextIndex].value);
+    tabRefs.current[nextIndex]?.focus();
   }
 
   const resolveMutation = useMutation({
@@ -350,70 +445,6 @@ export default function RepSectionPage() {
     );
   }
 
-  function DisputeCard({ dispute }: { dispute: RepDisputeRow }) {
-    const record = dispute.attendance_records;
-    const session = record?.class_sessions ?? null;
-    const student = record?.profiles ?? null;
-    const subject = session?.subjects?.name ?? 'Class';
-    return (
-      <Card as="li" className="p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="font-semibold text-ink">
-              {student?.full_name ?? 'Student'}
-              {student?.reg_no ? <span className="ml-2 font-mono text-xs font-medium text-muted">{student.reg_no}</span> : null}
-            </p>
-            <p className="mt-0.5 text-sm text-muted">
-              {subject}
-              {session ? ` · ${formatDate(session.date, 'medium')}, period ${session.period_no}` : ''}
-            </p>
-          </div>
-          {dispute.status === 'pending' ? (
-            <Badge tone="warning" dot>
-              Needs review
-            </Badge>
-          ) : dispute.status === 'approved' ? (
-            <Badge tone="safe" dot>
-              Approved
-            </Badge>
-          ) : (
-            <Badge tone="danger" dot>
-              Rejected
-            </Badge>
-          )}
-        </div>
-        <p className="mt-2.5 rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm leading-relaxed text-ink-2">“{dispute.message}”</p>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-muted">
-            Sent {formatTimestamp(dispute.created_at, settings.timezone)}
-            {dispute.resolved_at ? ` · reviewed ${formatTimestamp(dispute.resolved_at, settings.timezone)}` : ''}
-          </p>
-          {dispute.status === 'pending' ? (
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={X}
-                disabled={resolveMutation.isPending}
-                onClick={() => setDecision({ dispute, approve: false })}
-              >
-                Reject
-              </Button>
-              <Button
-                size="sm"
-                icon={Check}
-                disabled={resolveMutation.isPending}
-                onClick={() => setDecision({ dispute, approve: true })}
-              >
-                Approve
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      </Card>
-    );
-  }
-
   const suspicious = suspiciousQuery.data;
   const otherSections = (sectionsQuery.data ?? []).filter((section) => section.id !== sectionId);
 
@@ -433,18 +464,23 @@ export default function RepSectionPage() {
         aria-label="My section tools"
         className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-surface-2 p-1"
       >
-        {SECTION_TABS.map((item) => {
+        {SECTION_TABS.map((item, index) => {
           const active = tab === item.value;
           const Icon = item.icon;
           return (
             <button
               key={item.value}
+              ref={(node) => {
+                tabRefs.current[index] = node;
+              }}
               type="button"
               role="tab"
               id={`section-tab-${item.value}`}
               aria-selected={active}
               aria-controls={`section-panel-${item.value}`}
+              tabIndex={active ? 0 : -1}
               onClick={() => selectTab(item.value)}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
               className={cx(
                 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-sm leading-5 font-semibold transition-colors duration-100',
                 active
@@ -495,6 +531,7 @@ export default function RepSectionPage() {
       {/* Disputes needing review */}
       <section aria-labelledby="disputes-heading">
         <SectionTitle
+          id="disputes-heading"
           title="Attendance disputes"
           subtitle={
             pendingDisputes.length > 0
@@ -519,7 +556,13 @@ export default function RepSectionPage() {
             {pendingDisputes.length > 0 ? (
               <ul className="space-y-3">
                 {pendingDisputes.map((dispute) => (
-                  <DisputeCard key={dispute.id} dispute={dispute} />
+                  <DisputeCard
+                    key={dispute.id}
+                    dispute={dispute}
+                    timezone={settings.timezone}
+                    resolving={resolveMutation.isPending}
+                    onDecision={setDecision}
+                  />
                 ))}
               </ul>
             ) : (
@@ -534,7 +577,13 @@ export default function RepSectionPage() {
                 </summary>
                 <ul className="mt-3 space-y-3">
                   {resolvedDisputes.slice(0, 25).map((dispute) => (
-                    <DisputeCard key={dispute.id} dispute={dispute} />
+                    <DisputeCard
+                      key={dispute.id}
+                      dispute={dispute}
+                      timezone={settings.timezone}
+                      resolving={resolveMutation.isPending}
+                      onDecision={setDecision}
+                    />
                   ))}
                 </ul>
               </details>
@@ -546,6 +595,7 @@ export default function RepSectionPage() {
       {/* Roster */}
       <section aria-labelledby="roster-overview-heading">
         <SectionTitle
+          id="roster-overview-heading"
           title="Students"
           subtitle={`Overall attendance across every held class. Add students in the ${BATCH_REG_NO_HINT} range, move them between sections, or remove them.`}
           action={
@@ -705,6 +755,7 @@ export default function RepSectionPage() {
       {/* Shared-device review signals */}
       <section aria-labelledby="signals-heading">
         <SectionTitle
+          id="signals-heading"
           title="Shared-device signals"
           subtitle="For a quiet conversation — never for punishing anyone. Shared lab or library computers look like this too."
         />
@@ -906,7 +957,10 @@ export default function RepSectionPage() {
       <Modal
         open={Boolean(manageStudent)}
         onClose={() => {
-          if (!moveMutation.isPending && !removeMutation.isPending) setManageStudent(null);
+          if (!moveMutation.isPending && !removeMutation.isPending) {
+            setManageStudent(null);
+            setMoveConfirm(null);
+          }
         }}
         title={manageStudent ? manageStudent.full_name : 'Manage student'}
         description={manageStudent ? `${manageStudent.reg_no} · currently in ${sectionQuery.data?.name ?? 'your section'}` : undefined}
@@ -940,7 +994,7 @@ export default function RepSectionPage() {
                 className="w-full"
                 disabled={!moveTarget || moveMutation.isPending}
                 loading={moveMutation.isPending}
-                onClick={() => moveMutation.mutate({ studentId: manageStudent.student_id, targetSectionId: moveTarget })}
+                onClick={() => setMoveConfirm({ student: manageStudent, targetSectionId: moveTarget })}
               >
                 Move student
               </Button>
@@ -966,6 +1020,41 @@ export default function RepSectionPage() {
           </div>
         ) : null}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(moveConfirm)}
+        onClose={() => {
+          if (!moveMutation.isPending) setMoveConfirm(null);
+        }}
+        onConfirm={() => {
+          if (!moveConfirm || moveMutation.isPending) return;
+          moveMutation.mutate({
+            studentId: moveConfirm.student.student_id,
+            targetSectionId: moveConfirm.targetSectionId,
+          });
+        }}
+        title={moveConfirm ? `Move ${moveConfirm.student.full_name}?` : 'Move student?'}
+        description="Their attendance history stays with them, and their section changes right away."
+        confirmLabel="Move student"
+        loading={moveMutation.isPending}
+      >
+        {moveConfirm ? (
+          <div className="space-y-2.5 text-sm">
+            <div className="rounded-xl bg-surface-2 px-3.5 py-3">
+              <p className="font-semibold text-ink">{moveConfirm.student.full_name}</p>
+              <p className="mt-0.5 font-mono text-xs text-muted">{moveConfirm.student.reg_no}</p>
+            </div>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
+              <dt className="text-muted">Current section</dt>
+              <dd className="font-semibold text-ink">{sectionQuery.data?.name ?? 'Your section'}</dd>
+              <dt className="text-muted">Target section</dt>
+              <dd className="font-semibold text-ink">
+                {otherSections.find((section) => section.id === moveConfirm.targetSectionId)?.name ?? 'Selected section'}
+              </dd>
+            </dl>
+          </div>
+        ) : null}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={Boolean(removeStudent)}

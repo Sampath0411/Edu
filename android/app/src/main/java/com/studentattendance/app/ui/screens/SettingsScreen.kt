@@ -2,7 +2,6 @@ package com.studentattendance.app.ui.screens
 
 import android.Manifest
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -67,6 +66,7 @@ import com.studentattendance.app.update.UpdateSettingsCard
 import com.studentattendance.app.util.checkPassword
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.passwordStrength
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -114,6 +114,8 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
         scope.launch {
             try {
                 prefsOverride = vm.api.updateNotificationPreferences(dailyReminder, emailFallback)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 vm.toast(errorMessage(e, "Could not save your notification settings."))
             } finally {
@@ -138,6 +140,8 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
                     vm.revokeQuickSignIn()
                     vm.toast("Quick sign-in is off for this device.")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 vm.toast(errorMessage(e, "Could not change quick sign-in."))
             } finally {
@@ -151,7 +155,7 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var passwordError by remember { mutableStateOf<String?>(null) }
-    var passwordBusy by remember { mutableStateOf(false) }
+    val passwordBusy = state.passwordChangeBusy
     var signingOut by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
 
@@ -160,7 +164,9 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
     val strengthColors = listOf(c.danger, c.danger, c.warning, c.accent, c.safe)
 
     fun submitPassword() {
+        if (passwordBusy) return
         passwordError = null
+        vm.clearPasswordChangeError()
         if (currentPassword.isEmpty()) {
             passwordError = "Enter your current password."
             return
@@ -174,32 +180,18 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
             passwordError = "The two passwords do not match."
             return
         }
-        passwordBusy = true
-        scope.launch {
-            try {
-                vm.changePassword(currentPassword, newPassword)
-                currentPassword = ""
-                newPassword = ""
-                confirmPassword = ""
-                vm.toast("Password updated.")
-            } catch (e: Throwable) {
-                passwordError = errorMessage(e, "Could not change your password.")
-            } finally {
-                passwordBusy = false
-            }
+        vm.changePassword(currentPassword, newPassword) {
+            currentPassword = ""
+            newPassword = ""
+            confirmPassword = ""
+            vm.toast("Password updated.")
         }
     }
 
     fun signOutNow() {
         if (signingOut) return
         signingOut = true
-        scope.launch {
-            try {
-                vm.signOutInternal()
-            } finally {
-                signingOut = false
-            }
-        }
+        vm.signOut()
     }
 
     ScreenColumn {
@@ -276,10 +268,20 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
                         if (notifGranted) {
                             openNotificationSettings(context)
                         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            try {
-                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } catch (_: Throwable) {
+                            val activity = findActivity(context)
+                            val asked = vm.store.notificationPermissionAsked
+                            val rationale = activity?.shouldShowRequestPermissionRationale(
+                                Manifest.permission.POST_NOTIFICATIONS,
+                            ) == true
+                            if (asked && !rationale) {
                                 openNotificationSettings(context)
+                            } else {
+                                try {
+                                    vm.store.notificationPermissionAsked = true
+                                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } catch (_: Throwable) {
+                                    openNotificationSettings(context)
+                                }
                             }
                         } else {
                             openNotificationSettings(context)
@@ -429,8 +431,24 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
             }
             Spacer(Modifier.height(14.dp))
 
-            if (passwordError != null) {
-                Notice(passwordError ?: "", tone = "danger")
+            val shownPasswordError = passwordError ?: state.passwordChangeError
+            if (shownPasswordError != null) {
+                Notice(shownPasswordError, tone = "danger")
+                Spacer(Modifier.height(14.dp))
+            }
+            if (state.passwordSyncPending) {
+                Notice(
+                    "Your password was changed. Finish clearing the temporary-password flag on your profile.",
+                    tone = "warning",
+                )
+                Spacer(Modifier.height(10.dp))
+                AppButton(
+                    text = "Retry profile update",
+                    onClick = { vm.retryCompletePasswordChange() },
+                    variant = ButtonVariant.SECONDARY,
+                    size = ButtonSize.SM,
+                    loading = passwordBusy,
+                )
                 Spacer(Modifier.height(14.dp))
             }
 

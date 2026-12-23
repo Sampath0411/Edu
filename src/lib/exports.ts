@@ -35,10 +35,16 @@ export function downloadBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
+/** Neutralize spreadsheet formula injection (cells starting with = + - @ or control chars). */
+export function neutralizeCsvFormula(text: string): string {
+  return /^[\t\r\n ]*[=+\-@]/.test(text) || /^[\t\r]/.test(text) ? `'${text}` : text;
+}
+
 /** CSV with a UTF-8 BOM (Excel-friendly) and RFC-4180 quoting. */
 export function toCsv(rows: (string | number | null | undefined)[][]): string {
   const escape = (value: string | number | null | undefined) => {
-    const text = value === null || value === undefined ? '' : String(value);
+    const raw = value === null || value === undefined ? '' : String(value);
+    const text = typeof value === 'string' ? neutralizeCsvFormula(raw) : raw;
     return /[",\r\n]/.test(text) || /^\s|\s$/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   return '\uFEFF' + rows.map((row) => row.map(escape).join(',')).join('\r\n') + '\r\n';

@@ -89,6 +89,9 @@ verify_jwt = false
 [functions.passkeys]
 verify_jwt = false
 
+[functions.quick-login]
+verify_jwt = false
+
 [functions.device-signal]
 verify_jwt = false
 

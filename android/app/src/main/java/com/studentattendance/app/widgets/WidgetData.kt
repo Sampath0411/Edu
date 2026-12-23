@@ -14,10 +14,16 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.studentattendance.app.StudentAttendanceApp
+import com.studentattendance.app.data.ApiException
+import com.studentattendance.app.ui.sessionIdFromToken
+import com.studentattendance.app.util.zoneOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -40,6 +46,8 @@ data class WidgetSnapshot(
     val warningThreshold: Int = 80,
     val timetable: List<WidgetTimetableSlot> = emptyList(),
     val updatedAt: Long = 0L,
+    /** College timezone used to decide which timetable day is "today". */
+    val timezone: String = "",
 )
 
 /** Plain (non-secret) cache that home-screen widgets can read without the app running. */
@@ -67,11 +75,19 @@ object WidgetDataStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
     }
 
-    /** Slots that belong to today, ordered by period. */
-    fun todaySlots(snapshot: WidgetSnapshot, today: LocalDate = LocalDate.now()): List<WidgetTimetableSlot> =
-        snapshot.timetable
+    /** Today's date in the college timezone stored with the snapshot. */
+    fun todayFor(snapshot: WidgetSnapshot?, now: Instant = Instant.now()): LocalDate {
+        val tz = snapshot?.timezone?.takeIf { it.isNotBlank() } ?: ZoneId.systemDefault().id
+        return now.atZone(zoneOf(tz)).toLocalDate()
+    }
+
+    /** Slots that belong to today in the college timezone, ordered by period. */
+    fun todaySlots(snapshot: WidgetSnapshot, now: Instant = Instant.now()): List<WidgetTimetableSlot> {
+        val today = todayFor(snapshot, now)
+        return snapshot.timetable
             .filter { it.dayOfWeek == today.dayOfWeek.value }
             .sortedBy { it.periodNo }
+    }
 }
 
 class WidgetRefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
@@ -86,7 +102,20 @@ class WidgetRefreshWorker(appContext: Context, params: WorkerParameters) : Corou
         }
         val userId = store.userId ?: return Result.success()
         return try {
-            container.service.accessToken()
+            val token = container.service.accessToken()
+            val sessionId = sessionIdFromToken(token)
+            if (sessionId == null) {
+                WidgetDataStore.clear(applicationContext)
+                WidgetUpdater.updateAll(applicationContext)
+                return Result.success()
+            }
+            val active = container.attendanceApi.checkActiveSession(sessionId)
+            if (!active) {
+                // Session replaced or invalid: skip quietly without retrying.
+                WidgetDataStore.clear(applicationContext)
+                WidgetUpdater.updateAll(applicationContext)
+                return Result.success()
+            }
             val profile = container.attendanceApi.fetchProfile(userId)
             if (profile == null || !profile.isStudent) {
                 WidgetDataStore.clear(applicationContext)
@@ -94,11 +123,23 @@ class WidgetRefreshWorker(appContext: Context, params: WorkerParameters) : Corou
                 return Result.success()
             }
             val attendance = container.attendanceApi.fetchMyAttendance()
+            val settings = try {
+                container.service.fetchSettings()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
+            val timezone = settings?.timezone?.takeIf { it.isNotBlank() }
+                ?: WidgetDataStore.read(applicationContext)?.timezone?.takeIf { it.isNotBlank() }
+                ?: ZoneId.systemDefault().id
             val sectionId = profile.sectionId
             val slots = if (sectionId != null) container.attendanceApi.fetchTimetable(sectionId) else emptyList()
             val subjects = if (sectionId != null) {
                 try {
                     container.attendanceApi.fetchSubjects(sectionId, activeOnly = false)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                     emptyList()
                 }
@@ -127,10 +168,21 @@ class WidgetRefreshWorker(appContext: Context, params: WorkerParameters) : Corou
                     warningThreshold = attendance.warningThreshold,
                     timetable = mapped,
                     updatedAt = System.currentTimeMillis(),
+                    timezone = timezone,
                 ),
             )
             WidgetUpdater.updateAll(applicationContext)
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            if (e.status == 401) {
+                WidgetDataStore.clear(applicationContext)
+                WidgetUpdater.updateAll(applicationContext)
+                Result.success()
+            } else {
+                Result.retry()
+            }
         } catch (_: Throwable) {
             Result.retry()
         }

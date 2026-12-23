@@ -24,6 +24,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +72,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+private val TempCredentialsListSaver = listSaver<List<TempCredentials>, String>(
+    save = { rows -> rows.flatMap { listOf(it.regNo, it.fullName, it.tempPassword) } },
+    restore = { flat ->
+        flat.chunked(3).mapNotNull { parts ->
+            if (parts.size < 3) null else TempCredentials(parts[0], parts[1], parts[2])
+        }
+    },
+)
+
 private fun sortSections(sections: List<Section>): List<Section> =
     sections.sortedWith(
         compareBy<Section> { it.year }
@@ -91,11 +102,11 @@ fun AdminScreen(vm: AppViewModel, state: AppUiState) {
         sortSections(sectionsHandle.dataOrNull ?: emptyList())
     }
 
-    var selectedSectionId by remember { mutableStateOf("") }
-    var tab by remember { mutableStateOf("students") }
+    var selectedSectionId by rememberSaveable { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf("students") }
     var createOpen by remember { mutableStateOf(false) }
-    var issued by remember { mutableStateOf<List<TempCredentials>>(emptyList()) }
-    var issuedOpen by remember { mutableStateOf(false) }
+    var issued by rememberSaveable(stateSaver = TempCredentialsListSaver) { mutableStateOf<List<TempCredentials>>(emptyList()) }
+    var issuedOpen by rememberSaveable { mutableStateOf(false) }
 
     val activeSection = sections.firstOrNull { it.id == selectedSectionId } ?: sections.firstOrNull()
 
@@ -114,6 +125,8 @@ fun AdminScreen(vm: AppViewModel, state: AppUiState) {
                 }
                 shareFile(context, file, "text/csv")
                 vm.toast("Downloaded ${issued.size} temporary ${if (issued.size == 1) "password" else "passwords"}.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 vm.toast(errorMessage(e, "Could not create the credentials file."))
             }
@@ -239,6 +252,8 @@ fun AdminScreen(vm: AppViewModel, state: AppUiState) {
                     selectedSectionId = created.id
                     createOpen = false
                     vm.bumpDataVersion()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Throwable) {
                     formError = errorMessage(e, "Could not create the section.")
                 } finally {

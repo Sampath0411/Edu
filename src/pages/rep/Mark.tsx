@@ -46,7 +46,7 @@ import {
 } from '../../hooks/queries';
 import { supabase } from '../../lib/supabase';
 import { errorMessage, saveAttendanceBatch, setSessionState } from '../../lib/api';
-import { pendingMarkCount, queuePendingMark } from '../../lib/offline';
+import { listPendingMarks, queuePendingMark, sameQueuedSession } from '../../lib/offline';
 import { invalidateAttendanceQueries } from '../../lib/sync';
 import {
   attendancePercentRounded,
@@ -154,8 +154,12 @@ export default function MarkAttendancePage() {
   const [reasonNote, setReasonNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirmingSave, setConfirmingSave] = useState<{ changedCount: number } | null>(null);
+  const [reloadPrompt, setReloadPrompt] = useState(false);
 
   const loadedKeyRef = useRef<string | null>(null);
+  const editedRef = useRef(false);
+  const suppressInitRef = useRef(false);
 
   // Queries ------------------------------------------------------------------
   const subjectsQuery = useSectionSubjects(sectionId, true);
@@ -178,8 +182,11 @@ export default function MarkAttendancePage() {
     },
   });
   const pendingQuery = useQuery({
-    queryKey: ['pending-marks'] as const,
-    queryFn: pendingMarkCount,
+    queryKey: ['pending-marks', profile?.id ?? 'anonymous'] as const,
+    queryFn: async () => {
+      const all = await listPendingMarks();
+      return all.filter((item) => item.markedBy === profile?.id);
+    },
     refetchInterval: 15_000,
   });
 
@@ -310,7 +317,43 @@ export default function MarkAttendancePage() {
   }, [recordsQuery.data, existingSession]);
 
   const selectionPeriod = sessionInput?.period_no ?? null;
+  const pendingForCurrent = useMemo(() => {
+    if (!sectionId || !sessionInput || !profile) return null;
+    return (
+      (pendingQuery.data ?? []).find((item) =>
+        sameQueuedSession(item, sectionId, sessionInput, profile.id),
+      ) ?? null
+    );
+  }, [pendingQuery.data, sectionId, sessionInput, profile]);
+
+  const sessionsSignature = useMemo(
+    () =>
+      (sessionsQuery.data ?? [])
+        .map((s) => `${s.id}:${s.period_no}:${s.status}:${s.subject_id}`)
+        .sort()
+        .join(';'),
+    [sessionsQuery.data],
+  );
+  const recordsSignature = useMemo(
+    () =>
+      existingSession
+        ? (recordsQuery.data ?? [])
+            .filter((record) => record.session_id === existingSession.id)
+            .map((record) => `${record.student_id}:${record.status}`)
+            .sort()
+            .join(',')
+        : '',
+    [recordsQuery.data, existingSession],
+  );
+  const rosterSignature = useMemo(() => rosterForDate.map((student) => student.id).join(','), [rosterForDate]);
+  const pendingSignature = pendingForCurrent
+    ? `${pendingForCurrent.id ?? ''}:${pendingForCurrent.reason ?? ''}:${pendingForCurrent.records
+        .map((record) => `${record.student_id}:${record.status}`)
+        .sort()
+        .join(',')}`
+    : 'none';
   const loadKey = [
+    sectionId ?? '',
     date,
     effectiveSelection.kind,
     selectionPeriod ?? 'none',
@@ -319,23 +362,71 @@ export default function MarkAttendancePage() {
       : `${customEffective.subjectId}:${customEffective.periodNo}:${customEffective.startTime}:${customEffective.endTime}:${customEffective.room}:${customEffective.isSubstitute}`,
     existingSession?.id ?? 'new',
     existingSession?.status ?? 'none',
+    sessionsSignature,
+    recordsSignature,
+    rosterSignature,
+    pendingSignature,
   ].join('|');
 
-  // Load marks from the server whenever the chosen class changes.
-  useEffect(() => {
+  // Every query the editor depends on must have settled before marks are
+  // initialized; otherwise an empty early records response would look like
+  // "all present" and could overwrite real saved attendance.
+  const dataReady =
+    subjectsQuery.isSuccess &&
+    timetableQuery.isSuccess &&
+    rosterQuery.isSuccess &&
+    sessionsQuery.isSuccess &&
+    recordsQuery.isSuccess &&
+    enrollmentsQuery.isSuccess;
+
+  function initializeMarksFromData(key: string) {
     if (!sessionInput || rosterForDate.length === 0) return;
-    if (loadedKeyRef.current === loadKey) return;
-    loadedKeyRef.current = loadKey;
     const next: Record<string, AttendanceStatus> = {};
-    for (const student of rosterForDate) {
-      next[student.id] = existingHeld ? (recordByStudent.get(student.id) ?? 'present') : 'present';
+    const baseline: Record<string, AttendanceStatus> = {};
+    if (pendingForCurrent) {
+      const queuedByStudent = new Map(pendingForCurrent.records.map((record) => [record.student_id, record.status]));
+      for (const student of rosterForDate) {
+        const status = queuedByStudent.get(student.id) ?? 'present';
+        next[student.id] = status;
+        baseline[student.id] = status;
+      }
+    } else {
+      for (const student of rosterForDate) {
+        next[student.id] = existingHeld ? (recordByStudent.get(student.id) ?? 'present') : 'present';
+      }
     }
     setMarks(next);
-    setQueuedBaseline(null);
-    setReasonNote('');
+    setQueuedBaseline(pendingForCurrent ? baseline : null);
+    setReasonNote(pendingForCurrent ? (pendingForCurrent.reason ?? '') : '');
     setFormError(null);
+    setReloadPrompt(false);
+    editedRef.current = false;
+    loadedKeyRef.current = key;
+  }
+
+  // Load marks from the server whenever the chosen class or its data changes.
+  // If the user has unsaved edits while fresh data arrives, ask before
+  // replacing them.
+  useEffect(() => {
+    if (!dataReady) return;
+    if (!sessionInput || rosterForDate.length === 0) {
+      loadedKeyRef.current = null;
+      return;
+    }
+    if (loadedKeyRef.current === loadKey) return;
+    if (suppressInitRef.current) {
+      // Our own save is refreshing sessions/records; the marks on screen are
+      // already what was saved, so do not re-initialize them mid-refresh.
+      loadedKeyRef.current = loadKey;
+      return;
+    }
+    if (loadedKeyRef.current !== null && editedRef.current) {
+      setReloadPrompt(true);
+      return;
+    }
+    initializeMarksFromData(loadKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadKey, rosterForDate, existingHeld, recordByStudent]);
+  }, [dataReady, loadKey]);
 
   // Baseline = what the server currently has (or all-present for a new class).
   const baselineFor = (studentId: string): AttendanceStatus => {
@@ -460,7 +551,7 @@ export default function MarkAttendancePage() {
         'success',
       );
       setStateDialog(null);
-      loadedKeyRef.current = null;
+      editedRef.current = false;
       setQueuedBaseline(null);
       await invalidateAttendanceQueries(queryClient);
     } catch (error) {
@@ -475,7 +566,23 @@ export default function MarkAttendancePage() {
   }
 
   // Save ----------------------------------------------------------------------
-  async function handleSave() {
+  function handleSave() {
+    if (!sectionId || !profile || !sessionInput || !canSave) return;
+    if (customError) {
+      setFormError(customError);
+      return;
+    }
+    if (existingHeld && dirty && hasAnyRecord) {
+      const changedCount = rosterForDate.filter(
+        (student) => (marks[student.id] ?? 'present') !== baselineFor(student.id),
+      ).length;
+      setConfirmingSave({ changedCount });
+      return;
+    }
+    void performSave();
+  }
+
+  async function performSave() {
     if (!sectionId || !profile || !sessionInput || !canSave) return;
     if (customError) {
       setFormError(customError);
@@ -489,16 +596,19 @@ export default function MarkAttendancePage() {
     const reason = existingHeld && dirty ? reasonNote.trim() || null : null;
 
     const queueForLater = async () => {
+      suppressInitRef.current = true;
       try {
         await queuePendingMark({ sectionId, session: sessionInput, records, reason, markedBy: profile.id });
         const snapshot: Record<string, AttendanceStatus> = {};
         for (const r of records) snapshot[r.student_id] = r.status;
         setQueuedBaseline(snapshot);
-        loadedKeyRef.current = loadKey;
+        editedRef.current = false;
         await queryClient.invalidateQueries({ queryKey: ['pending-marks'] });
         toast('Saved on this device. It will sync automatically when you are back online.', 'info');
       } catch (queueError) {
         setFormError(errorMessage(queueError, 'Could not save the attendance on this device.'));
+      } finally {
+        suppressInitRef.current = false;
       }
     };
 
@@ -513,6 +623,7 @@ export default function MarkAttendancePage() {
     }
 
     setSaving(true);
+    suppressInitRef.current = true;
     try {
       const result = await saveAttendanceBatch(sectionId, sessionInput, records, reason);
       toast(
@@ -521,7 +632,7 @@ export default function MarkAttendancePage() {
           : 'No changes to save.',
         'success',
       );
-      loadedKeyRef.current = null;
+      editedRef.current = false;
       setQueuedBaseline(null);
       setReasonNote('');
       await invalidateAttendanceQueries(queryClient);
@@ -532,11 +643,13 @@ export default function MarkAttendancePage() {
         setFormError(errorMessage(error, 'Could not save attendance.'));
       }
     } finally {
+      suppressInitRef.current = false;
       setSaving(false);
     }
   }
 
   function setAllVisible(status: AttendanceStatus) {
+    editedRef.current = true;
     setMarks((prev) => {
       const next = { ...prev };
       for (const student of visibleRoster) next[student.id] = status;
@@ -562,13 +675,22 @@ export default function MarkAttendancePage() {
   }
 
   const loading =
+    !dataReady ||
     subjectsQuery.isLoading ||
     timetableQuery.isLoading ||
     rosterQuery.isLoading ||
+    enrollmentsQuery.isLoading ||
     sessionsQuery.isLoading ||
     recordsQuery.isLoading;
 
-  if (subjectsQuery.isError || rosterQuery.isError) {
+  if (
+    subjectsQuery.isError ||
+    timetableQuery.isError ||
+    rosterQuery.isError ||
+    enrollmentsQuery.isError ||
+    sessionsQuery.isError ||
+    recordsQuery.isError
+  ) {
     return (
       <div>
         <PageHeading eyebrow="Representative" title="Mark attendance" />
@@ -578,6 +700,9 @@ export default function MarkAttendancePage() {
             void subjectsQuery.refetch();
             void rosterQuery.refetch();
             void timetableQuery.refetch();
+            void enrollmentsQuery.refetch();
+            void sessionsQuery.refetch();
+            void recordsQuery.refetch();
           }}
         />
       </div>
@@ -585,7 +710,7 @@ export default function MarkAttendancePage() {
   }
 
   const sessionStatus = existingSession?.status ?? null;
-  const pendingCount = pendingQuery.data ?? 0;
+  const pendingCount = pendingQuery.data?.length ?? 0;
   const closed = sessionStatus === 'cancelled' || sessionStatus === 'holiday';
   const headingSubjectId = sessionInput?.subject_id ?? null;
 
@@ -1082,7 +1207,10 @@ export default function MarkAttendancePage() {
                                 studentName={student.full_name}
                                 value={status}
                                 disabled={saving}
-                                onChange={(next) => setMarks((prev) => ({ ...prev, [student.id]: next }))}
+                                onChange={(next) => {
+                                  editedRef.current = true;
+                                  setMarks((prev) => ({ ...prev, [student.id]: next }));
+                                }}
                               />
                             </li>
                           );
@@ -1105,8 +1233,11 @@ export default function MarkAttendancePage() {
                         <Input
                           id="reason-note"
                           value={reasonNote}
-                          onChange={(e) => setReasonNote(e.target.value)}
-                          maxLength={200}
+                          onChange={(e) => {
+                            editedRef.current = true;
+                            setReasonNote(e.target.value);
+                          }}
+                          maxLength={300}
                           placeholder="e.g. Roll number skipped by mistake"
                           autoComplete="off"
                         />
@@ -1213,6 +1344,74 @@ export default function MarkAttendancePage() {
             />
           </Field>
         </div>
+      </Modal>
+
+      {/* Confirm overwriting saved attendance */}
+      <Modal
+        open={Boolean(confirmingSave)}
+        onClose={() => {
+          if (!saving) setConfirmingSave(null);
+        }}
+        title="Update saved attendance?"
+        description="This class already has saved attendance. The changes below will replace the saved marks."
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirmingSave(null)} disabled={saving}>
+              Never mind
+            </Button>
+            <Button
+              loading={saving}
+              onClick={() => {
+                setConfirmingSave(null);
+                void performSave();
+              }}
+            >
+              Save changes
+            </Button>
+          </>
+        }
+      >
+        <Notice tone="warning">
+          {confirmingSave?.changedCount ?? 0} student {confirmingSave?.changedCount === 1 ? 'mark' : 'marks'} will be
+          changed. Students’ attendance percentages and alerts update straight away.
+        </Notice>
+      </Modal>
+
+      {/* Fresh server data arrived while editing */}
+      <Modal
+        open={reloadPrompt}
+        onClose={() => {
+          loadedKeyRef.current = loadKey;
+          setReloadPrompt(false);
+        }}
+        title="Attendance changed elsewhere"
+        description="This class was updated on the server while you were editing. Load the latest saved marks or keep your current edits."
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                loadedKeyRef.current = loadKey;
+                setReloadPrompt(false);
+              }}
+            >
+              Keep editing
+            </Button>
+            <Button
+              onClick={() => {
+                initializeMarksFromData(loadKey);
+              }}
+            >
+              Load latest
+            </Button>
+          </>
+        }
+      >
+        <Notice tone="accent">
+          Loading the latest marks discards the changes you have not saved yet.
+        </Notice>
       </Modal>
     </div>
   );

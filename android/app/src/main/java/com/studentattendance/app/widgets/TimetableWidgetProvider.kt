@@ -6,7 +6,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.widget.RemoteViews
 import com.studentattendance.app.R
-import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -30,12 +29,12 @@ class TimetableWidgetProvider : AppWidgetProvider() {
 
         fun buildViews(context: Context): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_timetable)
-            val today = LocalDate.now()
+            val snapshot = WidgetDataStore.read(context)
+            val today = WidgetDataStore.todayFor(snapshot)
             val dayName = today.format(DateTimeFormatter.ofPattern("EEEE, d MMM", Locale.getDefault()))
             views.setTextViewText(R.id.widget_timetable_day, dayName)
 
-            val snapshot = WidgetDataStore.read(context)
-            val slots = snapshot?.let { WidgetDataStore.todaySlots(it, today) } ?: emptyList()
+            val slots = snapshot?.let { WidgetDataStore.todaySlots(it) } ?: emptyList()
             val body = when {
                 snapshot == null -> "Open the app to sign in and load your timetable."
                 slots.isEmpty() -> "No classes scheduled today. Enjoy the break!"

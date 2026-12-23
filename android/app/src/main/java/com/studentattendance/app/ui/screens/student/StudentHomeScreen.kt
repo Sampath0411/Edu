@@ -106,6 +106,8 @@ fun StudentHomeScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit)
     val holidaysHandle = useAsync("holidays", state.dataVersion) {
         try {
             vm.api.fetchHolidays()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Throwable) {
             emptyList()
         }
@@ -116,6 +118,8 @@ fun StudentHomeScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit)
     val notificationsHandle = useAsync("home-notifications", profile?.id, state.dataVersion) {
         try {
             vm.api.fetchNotifications()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Throwable) {
             emptyList()
         }
@@ -290,6 +294,8 @@ fun StudentHomeScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit)
                                         try {
                                             vm.enableQuickSignInNow()
                                             vm.toast("Fingerprint sign-in is on. Next time tap Continue as ${profile?.regNo}.")
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
                                         } catch (e: Throwable) {
                                             quickError = errorMessage(e, "Could not turn on fingerprint sign-in. Please try again.")
                                         } finally {

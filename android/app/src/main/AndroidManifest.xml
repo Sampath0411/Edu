@@ -15,7 +15,7 @@
         android:label="Student Attendance"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.StudentAttendance"
+        android:theme="@style/Theme.StudentAttendance.Starting"
         android:usesCleartextTraffic="false">
 
         <activity

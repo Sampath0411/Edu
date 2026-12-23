@@ -129,11 +129,18 @@ object UpdateManager {
     private suspend fun runCheck(context: Context, manual: Boolean): UpdateState = withContext(Dispatchers.IO) {
         checkMutex.withLock {
             val current = _state.value
-            if (current.inUpdateFlow()) return@withLock current
+            // Only an in-progress download/install blocks a check. A downloaded update
+            // waiting to install or a missing permission can be re-checked manually,
+            // which resets the stale ready/permission state.
+            val inProgress = current is UpdateState.Downloading ||
+                current is UpdateState.Verifying ||
+                current is UpdateState.Installing
+            if (inProgress) return@withLock current
             if (!manual && !shouldAutoCheck(context)) return@withLock current
 
             val previous = when (current) {
-                is UpdateState.UpToDate, is UpdateState.Error -> UpdateState.Idle
+                is UpdateState.UpToDate, is UpdateState.Error,
+                is UpdateState.ReadyToInstall, is UpdateState.NeedsPermission -> UpdateState.Idle
                 else -> current
             }
             // Throttle automatic checks even when the device is offline.
@@ -525,6 +532,8 @@ object UpdateManager {
             }
             is UpdateState.Installing -> {
                 // The process is still alive, so the install did not complete (cancelled or failed quietly).
+                // Return to ReadyToInstall but do not auto-relaunch the installer: the user backed
+                // out of it, so we only relaunch when they explicitly tap Install again.
                 val apk = apkFile(c, current.info.versionCode)
                 _state.value = if (apk.isFile) {
                     UpdateState.ReadyToInstall(current.info, apk.absolutePath)
@@ -533,23 +542,11 @@ object UpdateManager {
                 }
             }
             is UpdateState.ReadyToInstall -> {
-                if (canRequestPackageInstalls(c)) {
-                    val apk = File(current.apkPath)
-                    if (apk.isFile) {
-                        scope.launch {
-                            downloadMutex.withLock {
-                                if (_state.value is UpdateState.ReadyToInstall) {
-                                    try {
-                                        verifyAndInstall(c, current.info, apk)
-                                    } catch (_: Throwable) {
-                                        _state.value = UpdateState.Error("Could not start the installer. Please try again.", current.info)
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        _state.value = UpdateState.Available(current.info)
-                    }
+                // Never auto-relaunch the installer on resume after the user backed out of it.
+                // If the APK vanished, fall back to Available; otherwise leave the ready state
+                // so the Install button stays available for an explicit tap.
+                if (!File(current.apkPath).isFile) {
+                    _state.value = UpdateState.Available(current.info)
                 }
             }
             else -> Unit

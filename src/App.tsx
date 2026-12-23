@@ -28,7 +28,7 @@ function BootSplash({ label = 'Loading…' }: { label?: string }) {
     <div className="flex min-h-dvh flex-col items-center justify-center gap-5 px-4">
       <Logo />
       <Spinner label={label} />
-      <span className="sr-only">{label}</span>
+      <h1 className="sr-only">{label}</h1>
     </div>
   );
 }

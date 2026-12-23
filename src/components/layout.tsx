@@ -200,11 +200,16 @@ function useOnline(): boolean {
  * still syncs without a manual reload. */
 function useOfflineSync() {
   const queryClient = useQueryClient();
+  const { profile } = useAuth();
   const { toast } = useToast();
   const online = useOnline();
+  const profileId = profile?.id ?? null;
+  const profileRole = profile?.role ?? null;
+  const profileSectionId = profile?.section_id ?? null;
+  const failureToastRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!online) return;
+    if (!online || !profileId || (profileRole !== 'cr' && profileRole !== 'lr') || !profileSectionId) return;
     let cancelled = false;
     let flushing = false;
     const flush = async () => {
@@ -212,11 +217,32 @@ function useOfflineSync() {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       flushing = true;
       try {
-        const result = await flushPendingMarks();
+        const result = await flushPendingMarks({
+          userId: profileId,
+          role: profileRole,
+          sectionId: profileSectionId,
+        });
         if (cancelled) return;
         if (result.synced > 0) {
+          failureToastRef.current = null;
           toast(`Synced ${result.synced} saved attendance ${result.synced === 1 ? 'batch' : 'batches'}.`, 'success');
+        }
+        if (result.dropped > 0) {
+          const detail = result.droppedErrors[result.droppedErrors.length - 1];
+          failureToastRef.current = null;
+          toast(
+            `${result.dropped} saved attendance ${result.dropped === 1 ? 'batch' : 'batches'} could not be synced and ${result.dropped === 1 ? 'was' : 'were'} removed from this device${detail ? `: ${detail}` : '.'}`,
+            'error',
+          );
+        } else if (result.failed > 0 && result.lastError && failureToastRef.current !== result.lastError) {
+          failureToastRef.current = result.lastError;
+          toast(`Could not sync saved attendance yet: ${result.lastError}`, 'error');
+        }
+        if (result.synced > 0 || result.dropped > 0) {
           await invalidateAttendanceQueries(queryClient);
+        }
+        if (result.synced > 0 || result.dropped > 0) {
+          await queryClient.invalidateQueries({ queryKey: ['pending-marks'] });
         }
       } catch {
         // Queue stays intact; the next tick retries.
@@ -238,7 +264,7 @@ function useOfflineSync() {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [online, queryClient, toast]);
+  }, [online, profileId, profileRole, profileSectionId, queryClient, toast]);
 
   return online;
 }

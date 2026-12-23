@@ -75,26 +75,21 @@ export default function StudentHomePage() {
   const notificationsQuery = useNotifications();
   const { toast } = useToast();
   const quickRegNo = profile?.reg_no ?? null;
-  const [quickState, setQuickState] = useState<'checking' | 'on' | 'off'>(() =>
-    quickRegNo && readStoredQuickLogin()?.regNo === quickRegNo ? 'on' : 'checking',
-  );
+  const [storedQuickRegNo, setStoredQuickRegNo] = useState<string | null>(() => readStoredQuickLogin()?.regNo ?? null);
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickError, setQuickError] = useState<string | null>(null);
+  const quickOn = Boolean(quickRegNo && storedQuickRegNo === quickRegNo);
 
   useEffect(() => {
     if (!quickRegNo) return;
-    if (readStoredQuickLogin()?.regNo === quickRegNo) return;
-    const started = Date.now();
-    const timer = window.setInterval(() => {
-      if (readStoredQuickLogin()?.regNo === quickRegNo) {
-        setQuickState('on');
-        window.clearInterval(timer);
-      } else if (Date.now() - started > 6000) {
-        setQuickState('off');
-        window.clearInterval(timer);
-      }
-    }, 400);
-    return () => window.clearInterval(timer);
+    const sync = () => setStoredQuickRegNo(readStoredQuickLogin()?.regNo ?? null);
+    // Enrollment can finish just after this screen mounts; re-check once, then on focus.
+    const timer = window.setTimeout(sync, 1500);
+    window.addEventListener('focus', sync);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', sync);
+    };
   }, [quickRegNo]);
 
   async function handleEnableQuick() {
@@ -104,7 +99,7 @@ export default function StudentHomePage() {
     try {
       const ok = await enrollQuickLogin(profile);
       if (!ok) throw new Error('Could not turn on fingerprint sign-in on this browser. Please try again.');
-      setQuickState('on');
+      setStoredQuickRegNo(readStoredQuickLogin()?.regNo ?? profile.reg_no);
       toast(`Fingerprint sign-in is on. Next time tap Continue as ${profile.reg_no}.`, 'success');
     } catch (err) {
       setQuickError(errorMessage(err, 'Could not turn on fingerprint sign-in. Please try again.'));
@@ -145,6 +140,18 @@ export default function StudentHomePage() {
     () => (notificationsQuery.data ?? []).find((n) => !n.read_at && n.type !== 'daily_reminder') ?? null,
     [notificationsQuery.data],
   );
+
+  const todayQueriesError =
+    timetableQuery.isError || subjectsQuery.isError || holidaysQuery.isError || todaySessionsQuery.isError;
+  const todayQueriesLoading =
+    timetableQuery.isLoading || subjectsQuery.isLoading || holidaysQuery.isLoading || todaySessionsQuery.isLoading;
+
+  function retryTodayQueries() {
+    if (timetableQuery.isError) void timetableQuery.refetch();
+    if (subjectsQuery.isError) void subjectsQuery.refetch();
+    if (holidaysQuery.isError) void holidaysQuery.refetch();
+    if (todaySessionsQuery.isError) void todaySessionsQuery.refetch();
+  }
 
   const header = (
     <header className="flex items-start justify-between gap-3">
@@ -218,7 +225,14 @@ export default function StudentHomePage() {
         </SpotlightCard>
       </section>
 
-      {unreadAlert ? (
+      {notificationsQuery.isError ? (
+        <Notice tone="warning" className="flex flex-wrap items-center justify-between gap-2">
+          <span>Alerts could not be loaded right now.</span>
+          <Button variant="secondary" size="sm" onClick={() => void notificationsQuery.refetch()}>
+            Try again
+          </Button>
+        </Notice>
+      ) : unreadAlert ? (
         <Link
           to="/notifications"
           className="flex items-start gap-3 rounded-2xl border border-line bg-surface px-4 py-3 transition-colors hover:border-accent"
@@ -235,7 +249,7 @@ export default function StudentHomePage() {
       ) : null}
 
       {/* Fingerprint sign-in prompt: only shown when quick sign-in is not set up yet. */}
-      {quickState === 'off' ? (
+      {quickRegNo && !quickOn ? (
         <section aria-label="Fingerprint sign-in" className="rounded-2xl border border-line bg-surface px-4 py-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
@@ -271,7 +285,18 @@ export default function StudentHomePage() {
           </Link>
         </div>
         <Card className="overflow-hidden">
-          {holiday ? (
+          {todayQueriesError ? (
+            <ErrorState
+              className="rounded-none border-0 shadow-none"
+              message="Today’s classes could not be loaded."
+              onRetry={retryTodayQueries}
+            />
+          ) : todayQueriesLoading ? (
+            <div className="space-y-3 p-4" aria-hidden>
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-4 w-56" />
+            </div>
+          ) : holiday ? (
             <EmptyState icon={Coffee} title={`Holiday — ${holiday.title}`} description="No classes today. Enjoy the break." />
           ) : todaySlots.length === 0 ? (
             <EmptyState icon={Coffee} title="No classes scheduled today" description="Check the timetable for the rest of the week." />

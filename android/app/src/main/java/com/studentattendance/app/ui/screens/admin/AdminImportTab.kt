@@ -30,11 +30,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,16 +67,82 @@ import com.studentattendance.app.util.PreviewImportRow
 import com.studentattendance.app.util.errorMessage
 import com.studentattendance.app.util.parseStudentSheet
 import com.studentattendance.app.util.previewImportRows
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val MAX_IMPORT_ROWS = 200
+private const val MAX_IMPORT_BYTES = 12 * 1024 * 1024
+
+private val PreviewRowsSaver = listSaver<List<PreviewImportRow>, String>(
+    save = { rows ->
+        rows.flatMap { listOf(it.row.toString(), it.regNo, it.fullName, it.contactEmail, it.error.orEmpty()) }
+    },
+    restore = { flat ->
+        flat.chunked(5).mapNotNull { parts ->
+            if (parts.size < 5) null
+            else PreviewImportRow(
+                row = parts[0].toIntOrNull() ?: 0,
+                regNo = parts[1],
+                fullName = parts[2],
+                contactEmail = parts[3],
+                error = parts[4].ifEmpty { null },
+            )
+        }
+    },
+)
 
 private data class ImportOutcome(
     val sectionName: String,
     val created: List<TempCredentials>,
     val failed: List<ImportFailed>,
+)
+
+private val ImportOutcomeSaver = listSaver<ImportOutcome?, String>(
+    save = { outcome ->
+        if (outcome == null) {
+            emptyList()
+        } else {
+            val out = ArrayList<String>()
+            out.add(outcome.sectionName)
+            out.add(outcome.created.size.toString())
+            outcome.created.forEach {
+                out.add(it.regNo)
+                out.add(it.fullName)
+                out.add(it.tempPassword)
+            }
+            out.add(outcome.failed.size.toString())
+            outcome.failed.forEach {
+                out.add(it.regNo)
+                out.add(it.fullName)
+                out.add(it.error)
+            }
+            out
+        }
+    },
+    restore = { parts ->
+        if (parts.size < 2) return@listSaver null
+        var i = 0
+        val sectionName = parts[i++]
+        val createdCount = parts.getOrNull(i++)?.toIntOrNull() ?: 0
+        val created = ArrayList<TempCredentials>(createdCount)
+        repeat(createdCount) {
+            val regNo = parts.getOrNull(i++) ?: ""
+            val fullName = parts.getOrNull(i++) ?: ""
+            val tempPassword = parts.getOrNull(i++) ?: ""
+            created.add(TempCredentials(regNo, fullName, tempPassword))
+        }
+        val failedCount = parts.getOrNull(i++)?.toIntOrNull() ?: 0
+        val failed = ArrayList<ImportFailed>(failedCount)
+        repeat(failedCount) {
+            val regNo = parts.getOrNull(i++) ?: ""
+            val fullName = parts.getOrNull(i++) ?: ""
+            val error = parts.getOrNull(i++) ?: ""
+            failed.add(ImportFailed(regNo, fullName, error))
+        }
+        ImportOutcome(sectionName, created, failed)
+    },
 )
 
 // --- Import tab -------------------------------------------------------------
@@ -107,54 +174,79 @@ internal fun AdminImportTab(
     val c = AppTheme.colors
     val scope = rememberCoroutineScope()
 
-    var fileName by remember { mutableStateOf<String?>(null) }
-    var preview by remember { mutableStateOf<List<PreviewImportRow>>(emptyList()) }
-    var truncated by remember { mutableStateOf(false) }
-    var fileError by remember { mutableStateOf<String?>(null) }
+    var fileName by rememberSaveable { mutableStateOf<String?>(null) }
+    var preview by rememberSaveable(stateSaver = PreviewRowsSaver) { mutableStateOf<List<PreviewImportRow>>(emptyList()) }
+    var truncated by rememberSaveable { mutableStateOf(false) }
+    var fileError by rememberSaveable { mutableStateOf<String?>(null) }
     var reading by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
-    var outcome by remember { mutableStateOf<ImportOutcome?>(null) }
-    var pickedUri by remember { mutableStateOf<Uri?>(null) }
+    var outcome by rememberSaveable(stateSaver = ImportOutcomeSaver) { mutableStateOf<ImportOutcome?>(null) }
 
     val readyRows = remember(preview) { preview.filter { it.error == null } }
     val invalidRows = remember(preview) { preview.filter { it.error != null } }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        pickedUri = uri
-    }
-
-    LaunchedEffect(pickedUri) {
-        val uri = pickedUri ?: return@LaunchedEffect
-        pickedUri = null
+    fun handlePickedUri(uri: Uri?) {
+        if (uri == null) return
+        if (reading) return
         fileError = null
         outcome = null
         reading = true
-        try {
-            val name = fileNameFor(context, uri)
-            val parsed = withContext(Dispatchers.IO) {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw Exception("That file could not be read. Use a .csv or .xlsx file.")
-                if (bytes.size > 12 * 1024 * 1024) throw Exception("That file is too large to import.")
-                parseStudentSheet(name, bytes, MAX_IMPORT_ROWS)
-            }
-            if (parsed.rows.isEmpty()) {
+        scope.launch {
+            try {
+                val name = withContext(Dispatchers.IO) { fileNameFor(context, uri) }
+                val parsed = withContext(Dispatchers.IO) {
+                    val declaredLength = try {
+                        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (declaredLength != null && declaredLength > MAX_IMPORT_BYTES) {
+                        throw Exception("That file is too large to import.")
+                    }
+                    val stream = context.contentResolver.openInputStream(uri)
+                        ?: throw Exception("That file could not be read. Use a .csv or .xlsx file.")
+                    val bytes = stream.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            if (total > MAX_IMPORT_BYTES) throw Exception("That file is too large to import.")
+                            out.write(buffer, 0, read)
+                        }
+                        out.toByteArray()
+                    }
+                    parseStudentSheet(name, bytes, MAX_IMPORT_ROWS)
+                }
+                if (parsed.rows.isEmpty()) {
+                    preview = emptyList()
+                    truncated = false
+                    fileName = null
+                    fileError = "No student rows were found in that file. The first row can be a header: reg_no, full_name, contact_email."
+                } else {
+                    preview = previewImportRows(parsed.rows)
+                    truncated = parsed.truncated
+                    fileName = name
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
                 preview = emptyList()
                 truncated = false
                 fileName = null
-                fileError = "No student rows were found in that file. The first row can be a header: reg_no, full_name, contact_email."
-            } else {
-                preview = previewImportRows(parsed.rows)
-                truncated = parsed.truncated
-                fileName = name
+                fileError = errorMessage(e, "That file could not be read. Use a .csv or .xlsx file.")
+            } finally {
+                reading = false
             }
-        } catch (e: Throwable) {
-            preview = emptyList()
-            truncated = false
-            fileName = null
-            fileError = errorMessage(e, "That file could not be read. Use a .csv or .xlsx file.")
-        } finally {
-            reading = false
         }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        handlePickedUri(uri)
     }
 
     fun clearFile() {
@@ -203,6 +295,8 @@ internal fun AdminImportTab(
                 } else {
                     vm.toast("No students were imported. Check the skipped rows below.")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 vm.toast(errorMessage(e, "The import could not be completed."))
             } finally {
@@ -217,6 +311,8 @@ internal fun AdminImportTab(
                 val file = withContext(Dispatchers.IO) { templateCsv(context) }
                 shareFile(context, file, "text/csv")
                 vm.toast("Template CSV is ready to share.")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 vm.toast(errorMessage(e, "Could not create the template."))
             }

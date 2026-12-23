@@ -121,6 +121,8 @@ internal fun AdminRulesTab(vm: AppViewModel, state: AppUiState) {
                 vm.refreshSettings()
                 vm.bumpDataVersion()
                 vm.toast("Attendance rules updated for everyone.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 formError = errorMessage(e, "Could not save the rules.")
             } finally {

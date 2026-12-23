@@ -107,6 +107,8 @@ internal fun AdminNoticesTab(
                     },
                 )
                 vm.bumpDataVersion()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 lastResult = null
                 error = errorMessage(e, "Could not send the notice.")

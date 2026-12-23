@@ -12,6 +12,7 @@
 
 import { HttpError, fail, json, methodNotAllowed, preflight, readJson } from '../_shared/http.ts';
 import { anonClient, claimSessionForProfile, requireCaller, serviceClient, syntheticEmail } from '../_shared/auth.ts';
+import { enforceAuthRateLimit } from '../_shared/rateLimit.ts';
 import { constantTimeEqual, hmacHex, sha256Hex } from '../_shared/util.ts';
 
 function visitorIdFrom(value: unknown): string {
@@ -55,6 +56,7 @@ Deno.serve(async (req) => {
 
     if (action === 'enroll') {
       const caller = await requireCaller(req);
+      await enforceAuthRateLimit(db, req, `quick-login:enroll:${caller.id}`, { limit: 20, windowSeconds: 60 });
       const visitorId = visitorIdFrom(body.visitor_id);
       const visitorHash = await hmacHex(visitorId, deviceSecret());
       const token = newToken();
@@ -81,6 +83,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'login') {
+      await enforceAuthRateLimit(db, req, 'quick-login:login', { limit: 30, windowSeconds: 60 });
       const token = tokenLooksValid(body.token);
       const visitorId = visitorIdFrom(body.visitor_id);
       if (!token) throw new HttpError(401, EXPIRED);
@@ -154,6 +157,7 @@ Deno.serve(async (req) => {
 
     if (action === 'revoke') {
       const caller = await requireCaller(req);
+      await enforceAuthRateLimit(db, req, `quick-login:revoke:${caller.id}`, { limit: 30, windowSeconds: 60 });
       const rawToken = typeof body.token === 'string' ? body.token.trim() : '';
       const tokenHash = rawToken ? await sha256Hex(rawToken) : null;
       const rawVisitor = typeof body.visitor_id === 'string' ? body.visitor_id.trim() : '';

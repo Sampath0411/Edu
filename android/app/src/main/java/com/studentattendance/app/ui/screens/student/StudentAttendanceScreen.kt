@@ -375,6 +375,8 @@ fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
                                     historyHandle.reload()
                                     attendanceHandle.reload()
                                     vm.refreshUnreadCount()
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
                                 } catch (e: Throwable) {
                                     disputeError = errorMessage(e, "Could not send the dispute.")
                                 } finally {

@@ -25,6 +25,7 @@ import {
   Badge,
   Button,
   Card,
+  ErrorState,
   Field,
   Input,
   Notice,
@@ -59,7 +60,7 @@ import {
 import { supabase } from '../lib/supabase';
 import { formatTimestamp, timeAgo } from '../lib/dates';
 import { checkPassword, passwordStrength, validateNewPassword } from '../lib/validation';
-import type { Passkey, TrustedDevice } from '../types';
+import type { NotificationPreference, Passkey, TrustedDevice } from '../types';
 
 type PushState = 'loading' | 'on' | 'off' | PushSupport;
 
@@ -172,12 +173,12 @@ export default function SettingsPage() {
 
   // --- Notification preferences --------------------------------------------
   const prefsQuery = useNotificationPreferences();
-  const prefs = prefsQuery.data ?? { profile_id: profile?.id ?? '', daily_reminder: false, email_fallback: true };
+  const prefs = prefsQuery.data ?? null;
   const prefsMutation = useMutation({
     mutationFn: (next: { dailyReminder: boolean; emailFallback: boolean }) =>
       updateNotificationPreferences(next.dailyReminder, next.emailFallback),
     onSuccess: (data) => {
-      queryClient.setQueryData(queryKeys.preferences, (prev: typeof prefs | undefined) => ({
+      queryClient.setQueryData<NotificationPreference>(queryKeys.preferences, (prev) => ({
         profile_id: prev?.profile_id ?? profile?.id ?? '',
         daily_reminder: data?.daily_reminder ?? false,
         email_fallback: data?.email_fallback ?? true,
@@ -190,6 +191,7 @@ export default function SettingsPage() {
   });
 
   function savePrefs(dailyReminder: boolean, emailFallback: boolean) {
+    if (!prefs) return;
     prefsMutation.mutate({ dailyReminder, emailFallback });
   }
 
@@ -290,8 +292,12 @@ export default function SettingsPage() {
     try {
       const { error } = await supabase.from('trusted_devices').delete().eq('id', deviceToRemove.id);
       if (error) throw new Error(error.message);
-      // Removing this browser's recognised device also revokes its quick sign-in.
-      if (quickStored?.deviceRef && quickStored.deviceRef === deviceToRemove.visitor_hash.slice(0, 12)) {
+      // Removing this browser's recognised device also revokes its quick sign-in on the server and locally.
+      const storedQuick = readStoredQuickLogin() ?? quickStored;
+      const matchingQuickDevice =
+        storedQuick?.deviceRef && storedQuick.deviceRef === deviceToRemove.visitor_hash.slice(0, 12);
+      if (matchingQuickDevice) {
+        await revokeQuickLogin();
         clearStoredQuickLogin();
         setQuickStored(null);
       }
@@ -432,7 +438,7 @@ export default function SettingsPage() {
         />
         <div className="space-y-3">
           <Card className="px-4 py-2">
-            <div id="notifications-heading" className="flex items-start justify-between gap-4 py-3">
+            <div className="flex items-start justify-between gap-4 py-3">
               <div className="flex min-w-0 items-start gap-3">
                 <span
                   className={cx(
@@ -488,13 +494,25 @@ export default function SettingsPage() {
                 <Skeleton className="h-5 w-48" />
                 <Skeleton className="h-4 w-72" />
               </div>
+            ) : prefsQuery.isError ? (
+              <div className="py-4">
+                <ErrorState
+                  message="Your notification preferences could not be loaded."
+                  onRetry={() => void prefsQuery.refetch()}
+                />
+              </div>
+            ) : !prefs ? (
+              <div className="space-y-3 py-4">
+                <Skeleton className="h-5 w-48" />
+                <Skeleton className="h-4 w-72" />
+              </div>
             ) : (
               <>
                 <Switch
                   label="Daily reminder"
                   description={`A gentle nudge at ${settings.daily_reminder_time} (${settings.timezone}) if you have a low-attendance subject. Delivered in the app and by push.`}
                   checked={prefs.daily_reminder}
-                  disabled={prefsMutation.isPending}
+                  disabled={prefsMutation.isPending || prefsQuery.isFetching}
                   onChange={(next) => savePrefs(next, prefs.email_fallback)}
                 />
                 <Switch
@@ -511,7 +529,7 @@ export default function SettingsPage() {
                     )
                   }
                   checked={prefs.email_fallback}
-                  disabled={prefsMutation.isPending}
+                  disabled={prefsMutation.isPending || prefsQuery.isFetching}
                   onChange={(next) => savePrefs(prefs.daily_reminder, next)}
                 />
               </>
@@ -712,7 +730,7 @@ export default function SettingsPage() {
         />
         <Card className="p-4">
           <form onSubmit={handlePasswordChange} noValidate className="mx-auto max-w-md space-y-4">
-            <div id="password-heading" className="flex items-center gap-3">
+            <div className="flex items-center gap-3">
               <span className="inline-flex size-10 items-center justify-center rounded-xl bg-surface-2 text-ink-2">
                 <ShieldCheck aria-hidden className="size-5" />
               </span>

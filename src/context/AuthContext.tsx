@@ -20,14 +20,13 @@ import {
   checkActiveSession,
   claimActiveSession,
   completePasswordChange,
-  errorMessage,
   fetchSettings,
   releaseActiveSession,
 } from '../lib/api';
 import { signInWithPasskey as passkeySignIn } from '../lib/passkeys';
 import { disablePush, syncPushSubscription } from '../lib/push';
 import { sendDeviceSignal } from '../lib/device';
-import { enrollQuickLogin, quickSignIn, readStoredQuickLogin } from '../lib/quickLogin';
+import { clearStoredQuickLogin, enrollQuickLogin, quickSignIn, readStoredQuickLogin, revokeQuickLogin } from '../lib/quickLogin';
 import { markSessionReplaced, sessionIdFromSession } from '../lib/sessionGuard';
 import {
   STUDENT_SESSION_MS,
@@ -69,6 +68,115 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const PROFILE_CACHE_KEY = 'student-attendance-profile-cache';
+const SETTINGS_CACHE_KEY = 'student-attendance-settings-cache';
+const PENDING_PASSWORD_CHANGE_KEY = 'student-attendance-pending-password-change';
+
+interface CachedProfile {
+  userId: string;
+  profile: Profile;
+  savedAt: number;
+}
+
+function readCachedProfile(userId: string): Profile | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PROFILE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedProfile>;
+    if (
+      !parsed ||
+      parsed.userId !== userId ||
+      !parsed.profile ||
+      parsed.profile.id !== userId ||
+      typeof parsed.profile.reg_no !== 'string' ||
+      typeof parsed.profile.role !== 'string'
+    ) {
+      return null;
+    }
+    return parsed.profile as Profile;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(profile: Profile): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const entry: CachedProfile = { userId: profile.id, profile, savedAt: Date.now() };
+    window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(entry));
+  } catch {
+    // Storage full or blocked: offline boot falls back to loading from server.
+  }
+}
+
+function readCachedSettings(): AppSettings {
+  if (typeof window === 'undefined') return DEFAULT_SETTINGS;
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_CACHE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<AppSettings> | null;
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...parsed };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function writeCachedSettings(settings: AppSettings): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(settings));
+  } catch {
+    // ignore storage failure
+  }
+}
+
+function clearAuthCaches(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PROFILE_CACHE_KEY);
+    window.localStorage.removeItem(SETTINGS_CACHE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function readPendingPasswordChange(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(PENDING_PASSWORD_CHANGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writePendingPasswordChange(userId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PENDING_PASSWORD_CHANGE_KEY, userId);
+  } catch {
+    // ignore
+  }
+}
+
+function clearPendingPasswordChange(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PENDING_PASSWORD_CHANGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function isNetworkFailure(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /failed to fetch|networkerror|network request failed|load failed|fetch failed|internet connection|timeout|timed out|offline/i.test(
+    message,
+  );
+}
+
 function wait(ms: number): Promise<void> {
   return new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 }
@@ -88,7 +196,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<AppSettings>(() => readCachedSettings());
   const [settingsReady, setSettingsReady] = useState(false);
   const [booting, setBooting] = useState(() => isSupabaseConfigured);
   const [signingIn, setSigningIn] = useState(false);
@@ -102,6 +210,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const quickEnrollSettled = useRef<string | null>(null);
   const expiringRef = useRef(false);
   const replacingRef = useRef(false);
+  const claimedRef = useRef(false);
 
   const clearSessionState = useCallback(() => {
     pendingProfileRef.current = null;
@@ -114,6 +223,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     quickEnrollSettled.current = null;
     explicitSignInRef.current = false;
     expiringRef.current = false;
+    claimedRef.current = false;
   }, []);
 
   const loadProfile = useCallback((userId: string): Promise<Profile | null> => {
@@ -126,8 +236,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
         if (activeUserRef.current !== userId) return null; // signed out or switched user mid-request
         if (error) {
+          const network = isNetworkFailure(error) || /failed to fetch|network/i.test(error.message);
+          if (network) {
+            const cached = readCachedProfile(userId);
+            if (cached) {
+              setProfileError(null);
+              setProfile(cached);
+              return cached;
+            }
+          }
           setProfileError(
-            /failed to fetch|network/i.test(error.message)
+            network
               ? 'Could not reach the server to load your profile.'
               : 'Your profile could not be loaded. Ask your admin to check your account.',
           );
@@ -139,10 +258,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         setProfileError(null);
         const typed = data as Profile;
+        writeCachedProfile(typed);
         setProfile(typed);
         return typed;
-      } catch {
+      } catch (error) {
         if (activeUserRef.current === userId) {
+          if (isNetworkFailure(error)) {
+            const cached = readCachedProfile(userId);
+            if (cached) {
+              setProfileError(null);
+              setProfile(cached);
+              return cached;
+            }
+          }
           setProfileError('Could not reach the server to load your profile. Check your connection and try again.');
         }
         return null;
@@ -163,18 +291,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      setSettings(await fetchSettings());
+      const next = await fetchSettings();
+      writeCachedSettings(next);
+      setSettings(next);
     } catch {
-      // Keep last known settings; defaults are safe.
+      // Keep last known (cached) settings; defaults are safe.
     } finally {
       setSettingsReady(true);
     }
   }, []);
 
-  const refreshProfile = useCallback(async () => {
-    const { data } = await supabase.auth.getUser();
-    if (data.user) await loadProfile(data.user.id);
-  }, [loadProfile]);
+  const flushPendingPasswordChange = useCallback(async (userId: string): Promise<boolean> => {
+    if (readPendingPasswordChange() !== userId) return false;
+    try {
+      await completePasswordChange();
+      clearPendingPasswordChange();
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
 
   const ensureClaimed = useCallback(async (activeSession: Session | null, force: boolean): Promise<boolean> => {
     const sessionId = sessionIdFromSession(activeSession);
@@ -184,6 +320,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const abandonSignIn = useCallback(async () => {
     activeUserRef.current = null;
+    claimedRef.current = false;
     try {
       const { data } = await supabase.auth.getSession();
       const sessionId = sessionIdFromSession(data.session);
@@ -213,6 +350,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const uid = activeUserRef.current;
       if (uid) clearSessionDeadline(uid);
       markSessionReplaced();
+      claimedRef.current = false;
+      // This browser's quick sign-in belongs to the replaced session: revoke it
+      // on the server where possible and always forget it locally.
+      const revokePromise = revokeQuickLogin().catch(() => undefined);
+      clearStoredQuickLogin();
+      try {
+        await Promise.race([revokePromise, wait(1500)]);
+      } catch {
+        // ignore
+      }
       try {
         await Promise.race([
           supabase.auth.signOut({ scope: 'local' }).catch(() => undefined),
@@ -227,6 +374,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         // ignore
       }
+      clearAuthCaches();
       queryClient.clear();
       activeUserRef.current = null;
       clearSessionState();
@@ -234,6 +382,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       replacingRef.current = false;
     }
   }, [clearSessionState, queryClient]);
+
+  const refreshProfile = useCallback(async () => {
+    const { data } = await supabase.auth.getUser();
+    if (!data.user) return;
+
+    // Offline cold starts can display the cached profile before the single-device
+    // claim has reached the server. Retry the claim before refreshing data.
+    if (!claimedRef.current) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const existing = sessionData.session;
+      if (!existing?.user) return;
+      try {
+        const active = await ensureClaimed(existing, false);
+        if (!active) {
+          await handleSessionReplaced();
+          return;
+        }
+        claimedRef.current = true;
+      } catch (error) {
+        if (isNetworkFailure(error)) {
+          const cached = readCachedProfile(existing.user.id);
+          if (cached) {
+            setProfileError(null);
+            setProfile(cached);
+            void refreshSettings();
+          } else {
+            setProfileError('Could not reach the server to load your profile. Check your connection and try again.');
+          }
+        } else {
+          setProfileError('Could not reach the server to load your profile. Check your connection and try again.');
+        }
+        return;
+      }
+    }
+
+    await flushPendingPasswordChange(data.user.id);
+    await loadProfile(data.user.id);
+  }, [ensureClaimed, flushPendingPasswordChange, handleSessionReplaced, loadProfile, refreshSettings]);
 
   // Initial session check: an existing session must still be the account's
   // active session before any profile data is loaded, otherwise this device
@@ -255,8 +441,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         let active = false;
         try {
           active = await ensureClaimed(existing, false);
-        } catch {
-          if (!cancelled) setProfileError('Could not reach the server. Check your connection and reload.');
+          if (active) claimedRef.current = true;
+        } catch (error) {
+          if (cancelled) return;
+          if (isNetworkFailure(error)) {
+            const cached = readCachedProfile(existing.user.id);
+            if (cached) {
+              // Offline cold start: open with the cached profile and retry the
+              // single-device claim automatically when the connection returns.
+              claimedRef.current = false;
+              setProfileError(null);
+              setProfile(cached);
+              setSettingsReady(true);
+              return;
+            }
+          }
+          setProfileError('Could not reach the server. Check your connection and reload.');
           return;
         }
         if (cancelled) return;
@@ -264,6 +464,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await handleSessionReplaced();
           return;
         }
+        await flushPendingPasswordChange(existing.user.id);
         await Promise.all([loadProfile(existing.user.id), refreshSettings()]);
       } catch {
         if (!cancelled) setProfileError('Could not reach the server. Check your connection and reload.');
@@ -290,7 +491,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       sub.subscription.unsubscribe();
     };
-  }, [clearSessionState, ensureClaimed, handleSessionReplaced, loadProfile, refreshSettings]);
+  }, [clearSessionState, ensureClaimed, flushPendingPasswordChange, handleSessionReplaced, loadProfile, refreshSettings]);
 
   // Keep the admin-controlled student timeout in step across open tabs. Polling
   // is light (settings is a small table) and refreshes immediately on focus.
@@ -419,6 +620,84 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [session, profile, handleSessionReplaced]);
 
+  // Offline cold start recovery: when the profile was opened from cache before
+  // the server claim succeeded, retry the claim on reconnect/focus and once the
+  // session set is known to be active, refresh profile and settings.
+  useEffect(() => {
+    if (!session?.user || !profile || claimedRef.current) return;
+    let cancelled = false;
+    let checking = false;
+    const retry = async () => {
+      if (cancelled || checking || claimedRef.current || replacingRef.current) return;
+      checking = true;
+      try {
+        const active = await ensureClaimed(session, false);
+        if (cancelled) return;
+        if (!active) {
+          await handleSessionReplaced();
+          return;
+        }
+        claimedRef.current = true;
+        await flushPendingPasswordChange(session.user.id);
+        await Promise.all([loadProfile(session.user.id), refreshSettings()]);
+      } catch {
+        // Still offline or server unavailable; the next tick retries.
+      } finally {
+        checking = false;
+      }
+    };
+    const onOnline = () => void retry();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void retry();
+    };
+    const interval = window.setInterval(() => void retry(), 8000);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('focus', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('focus', onOnline);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [session, profile, ensureClaimed, flushPendingPasswordChange, handleSessionReplaced, loadProfile, refreshSettings]);
+
+  // If the password was changed but complete_password_change() failed mid-way
+  // (network drop), keep retrying it automatically instead of trapping the user
+  // on the change-password screen with a password that no longer matches.
+  useEffect(() => {
+    if (!session?.user || !profile?.must_change_password) return;
+    const userId = session.user.id;
+    if (readPendingPasswordChange() !== userId) return;
+    let cancelled = false;
+    let retrying = false;
+    const retry = async () => {
+      if (cancelled || retrying) return;
+      retrying = true;
+      try {
+        await completePasswordChange();
+        if (cancelled) return;
+        clearPendingPasswordChange();
+        await refreshProfile();
+        queryClient.clear();
+      } catch {
+        // Keep the pending flag; next tick or reconnect retries.
+      } finally {
+        retrying = false;
+      }
+    };
+    void retry();
+    const interval = window.setInterval(() => void retry(), 5000);
+    const onOnline = () => void retry();
+    window.addEventListener('online', onOnline);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [session?.user, profile?.must_change_password, queryClient, refreshProfile]);
+
   const signInWithPassword = useCallback(
     async (regNoInput: string, password: string) => {
       if (!isSupabaseConfigured) throw new Error('Supabase is not configured for this build.');
@@ -438,6 +717,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         obtained = true;
         const active = await ensureClaimed(data.session, true);
         if (!active) throw new Error('Could not start your session on this device. Please try again.');
+        claimedRef.current = true;
         await Promise.all([loadProfile(data.session.user.id), refreshSettings()]);
       } catch (error) {
         if (obtained) await abandonSignIn();
@@ -467,6 +747,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!activeSession?.user) throw new Error('Sign-in failed. Please try again.');
         const active = await ensureClaimed(activeSession, true);
         if (!active) throw new Error('Could not start your session on this device. Please try again.');
+        claimedRef.current = true;
         await Promise.all([loadProfile(activeSession.user.id), refreshSettings()]);
       } catch (error) {
         if (obtained) await abandonSignIn();
@@ -494,6 +775,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!activeSession?.user) throw new Error('Quick sign-in failed. Sign in with your password instead.');
       const active = await ensureClaimed(activeSession, true);
       if (!active) throw new Error('Could not start your session on this device. Please try again.');
+      claimedRef.current = true;
       await Promise.all([loadProfile(activeSession.user.id), refreshSettings()]);
     } catch (error) {
       if (obtained) await abandonSignIn();
@@ -511,8 +793,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (currentPassword === newPassword) {
         throw new Error('Choose a new password that is different from your current one.');
       }
+      const targetUserId = profile?.id ?? session?.user.id ?? null;
       const email = profile?.reg_no ? loginEmail(profile.reg_no) : session?.user.email;
       if (!email) throw new Error('Your account could not be verified. Sign out and sign in again.');
+
+      // A previous attempt already changed the password but failed to update the
+      // profile flag. The old password no longer works, so finish that update
+      // idempotently instead of asking for the current password again.
+      if (targetUserId && readPendingPasswordChange() === targetUserId) {
+        try {
+          await completePasswordChange();
+          clearPendingPasswordChange();
+          await refreshProfile();
+          queryClient.clear();
+          return;
+        } catch (error) {
+          throw new Error(
+            'Your password was already changed, but your account update could not be saved yet. We will keep retrying automatically — check your connection.',
+            { cause: error },
+          );
+        }
+      }
 
       // Re-authenticate with the current password before accepting a new one.
       // This works even when the hosted "require current password" setting is off.
@@ -531,6 +832,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // as the active device session before calling any protected RPC.
         activeUserRef.current = verifyData.session.user.id;
         setSession(verifyData.session);
+        claimedRef.current = false;
         let claimed: boolean;
         try {
           claimed = await ensureClaimed(verifyData.session, true);
@@ -538,6 +840,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           throw new Error('Could not reach the server to verify your current password. Please try again.');
         }
         if (!claimed) throw new Error('Could not verify your session. Please try again.');
+        claimedRef.current = true;
       }
 
       const { error } = await supabase.auth.updateUser({ password: newPassword, current_password: currentPassword });
@@ -551,12 +854,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         throw new Error(friendlyAuthError(error));
       }
+      const pendingUserId = verifyData.session?.user.id ?? targetUserId;
+      if (pendingUserId) writePendingPasswordChange(pendingUserId);
       try {
         await completePasswordChange();
+        clearPendingPasswordChange();
       } catch (error) {
-        throw new Error(errorMessage(error, 'Password changed, but your profile could not be updated. Reload the page.'), {
-          cause: error,
-        });
+        throw new Error(
+          'Your password was changed, but we could not finish updating your account. We will keep retrying automatically — keep the app open or reconnect.',
+          { cause: error },
+        );
       }
       await refreshProfile();
       queryClient.clear();
@@ -575,6 +882,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       sessionId = null;
     }
+    // Quick sign-in must not survive an explicit sign-out: forget it locally at
+    // once and revoke every token for this browser while the session is valid.
+    const revokePromise = revokeQuickLogin().catch(() => undefined);
+    clearStoredQuickLogin();
+    await Promise.race([revokePromise, wait(2000)]);
+    // Keep any pending password-change completion flag: if the password was
+    // changed before an interrupted profile update, the next sign-in finishes it.
     // Clean up push while this session is still active, then release only this
     // device's active-session marker and sign out locally (never global, which
     // would also revoke a newer device's session).
@@ -596,6 +910,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore
     }
+    clearAuthCaches();
     queryClient.clear();
     activeUserRef.current = null;
     clearSessionState();

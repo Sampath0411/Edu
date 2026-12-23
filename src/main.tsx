@@ -11,6 +11,7 @@ import { ThemeProvider } from './context/ThemeProvider';
 import { LiquidGlassBackdrop } from './components/LiquidGlassBackdrop';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './components/overlays';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { queryClient } from './lib/queryClient';
 
 const rootElement = document.getElementById('root');
@@ -18,19 +19,21 @@ if (!rootElement) throw new Error('Root element #root was not found in index.htm
 
 createRoot(rootElement).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <LiquidGlassBackdrop />
-        <div className="relative z-10">
-          <ToastProvider>
-            <AuthProvider>
-              <BrowserRouter>
-                <App />
-              </BrowserRouter>
-            </AuthProvider>
-          </ToastProvider>
-        </div>
-      </ThemeProvider>
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <LiquidGlassBackdrop />
+          <div className="relative z-10">
+            <ToastProvider>
+              <AuthProvider>
+                <BrowserRouter>
+                  <App />
+                </BrowserRouter>
+              </AuthProvider>
+            </ToastProvider>
+          </div>
+        </ThemeProvider>
+      </QueryClientProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );

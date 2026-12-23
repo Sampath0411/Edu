@@ -197,6 +197,8 @@ internal fun AdminStudentsTab(
                     vm.toast("${created.fullName} added to ${result.section.name.ifEmpty { section.name }}.")
                     vm.bumpDataVersion()
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 addError = errorMessage(e, "Could not add the student.")
             } finally {
@@ -251,6 +253,8 @@ internal fun AdminStudentsTab(
                     },
                 )
                 vm.bumpDataVersion()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 bulkConfirm = false
                 vm.toast(errorMessage(e, "Could not remove the selected students."))
@@ -297,6 +301,8 @@ internal fun AdminStudentsTab(
                 )
                 moveTarget = null
                 vm.bumpDataVersion()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 moveError = errorMessage(e, "Could not move the student.")
             } finally {
@@ -325,6 +331,8 @@ internal fun AdminStudentsTab(
                     onIssued(listOf(TempCredentials(result.regNo, result.fullName, result.tempPassword)))
                     vm.toast("Password reset for ${result.fullName}.")
                     vm.bumpDataVersion()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Throwable) {
                     resetTarget = null
                     vm.toast(errorMessage(e, "Could not reset the password."))

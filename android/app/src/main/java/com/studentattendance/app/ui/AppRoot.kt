@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -70,6 +72,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +104,7 @@ import com.studentattendance.app.ui.screens.ChangePasswordScreen
 import com.studentattendance.app.ui.screens.LoginScreen
 import com.studentattendance.app.ui.screens.NotificationsScreen
 import com.studentattendance.app.ui.screens.SettingsScreen
+import com.studentattendance.app.ui.screens.openNotificationSettings
 import com.studentattendance.app.ui.screens.admin.AdminScreen
 import com.studentattendance.app.ui.screens.mark.MarkScreen
 import com.studentattendance.app.ui.screens.reports.ReportsScreen
@@ -194,7 +201,11 @@ fun AppRoot(vm: AppViewModel) {
 
     when {
         state.booting || !splashMinElapsed -> StartupSplash()
-        !state.signedIn && state.bootError != null -> BootErrorScreen(state.bootError ?: "Could not reach the server.") { vm.boot() }
+        !state.signedIn && state.bootError != null -> BootErrorScreen(
+            message = state.bootError ?: "Could not reach the server.",
+            onRetry = { vm.boot() },
+            onForget = { vm.forgetDeviceFromBoot() },
+        )
         !state.signedIn -> LoginScreen(vm, state)
         state.mustChangePassword || state.profile?.mustChangePassword == true -> ChangePasswordScreen(vm, state)
         else -> SignedInShell(vm, state)
@@ -202,7 +213,7 @@ fun AppRoot(vm: AppViewModel) {
 }
 
 @Composable
-private fun BootErrorScreen(message: String, onRetry: () -> Unit) {
+private fun BootErrorScreen(message: String, onRetry: () -> Unit, onForget: () -> Unit) {
     val c = AppTheme.colors
     Box(Modifier.fillMaxSize().background(c.bg).padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -211,6 +222,13 @@ private fun BootErrorScreen(message: String, onRetry: () -> Unit) {
             Notice(message, tone = "danger")
             Spacer(Modifier.height(16.dp))
             AppButton(text = "Try again", onClick = onRetry)
+            Spacer(Modifier.height(10.dp))
+            AppButton(
+                text = "Sign out / Forget this device",
+                onClick = onForget,
+                variant = com.studentattendance.app.ui.components.ButtonVariant.GHOST,
+                size = com.studentattendance.app.ui.components.ButtonSize.SM,
+            )
         }
     }
 }
@@ -274,15 +292,17 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
         if (state.profile != null) vm.bumpDataVersion()
     }
 
-    // Ask for POST_NOTIFICATIONS on Android 13+ once signed in.
+    // Ask for POST_NOTIFICATIONS on Android 13+ once signed in, and only once.
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(state.profile?.id) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
+            if (!granted && !vm.store.notificationPermissionAsked) {
+                vm.store.notificationPermissionAsked = true
                 try {
                     permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } catch (_: Throwable) {
+                    openNotificationSettings(context)
                 }
             }
         }
@@ -291,14 +311,17 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
 
     // Flush the offline queue whenever online and the app bumps dataVersion.
     LaunchedEffect(online, state.dataVersion, state.profile?.id) {
-        if (!online || state.profile == null) return@LaunchedEffect
+        val userId = state.profile?.id
+        if (!online || userId == null) return@LaunchedEffect
         try {
-            val result: FlushResult = withContext(Dispatchers.IO) { vm.container.offlineQueue.flush() }
+            val result: FlushResult = withContext(Dispatchers.IO) { vm.container.offlineQueue.flush(userId) }
             if (result.synced > 0) {
                 val word = if (result.synced == 1) "batch" else "batches"
                 vm.toast("Synced ${result.synced} saved attendance $word.")
                 vm.bumpDataVersion()
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Throwable) {
         }
     }
@@ -448,7 +471,15 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
                             modifier = Modifier
                                 .weight(weight)
                                 .clip(RoundedCornerShape(26.dp))
-                                .clickable { go(item.route) }
+                                .selectable(
+                                    selected = active,
+                                    onClick = { go(item.route) },
+                                    role = Role.Tab,
+                                )
+                                .semantics {
+                                    selected = active
+                                    contentDescription = item.label
+                                }
                                 .padding(vertical = 4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -465,7 +496,7 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
                             ) {
                                 Icon(
                                     item.icon,
-                                    contentDescription = item.label,
+                                    contentDescription = null,
                                     tint = if (active) c.accentInk else c.muted,
                                     modifier = Modifier.size(22.dp),
                                 )
@@ -497,6 +528,7 @@ fun ScreenColumn(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(scroll)
             .padding(horizontal = 16.dp)
             .padding(top = 16.dp, bottom = 32.dp),

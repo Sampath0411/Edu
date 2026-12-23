@@ -137,6 +137,8 @@ internal fun SectionTimetableTab(vm: AppViewModel, state: AppUiState, sectionId:
                 vm.toast(if (draft.id != null) "Subject updated." else "Subject added.")
                 subjectDraft = null
                 vm.bumpDataVersion()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 subjectError = errorMessage(e, "Could not save the subject.")
             } finally {
@@ -180,6 +182,8 @@ internal fun SectionTimetableTab(vm: AppViewModel, state: AppUiState, sectionId:
                 vm.toast(if (draft.slotId != null) "Class updated." else "Class added to the timetable.")
                 slotDraft = null
                 vm.bumpDataVersion()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 slotError = errorMessage(e, "Could not save this class.")
             } finally {
@@ -513,6 +517,8 @@ internal fun SectionTimetableTab(vm: AppViewModel, state: AppUiState, sectionId:
                     vm.toast("Class removed from the timetable.")
                     slotToDelete = null
                     vm.bumpDataVersion()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Throwable) {
                     vm.toast(errorMessage(e, "Could not remove the class."))
                     slotToDelete = null

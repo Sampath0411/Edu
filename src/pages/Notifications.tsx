@@ -35,13 +35,30 @@ const TYPE_META: Record<NotificationType, { icon: typeof Bell; tone: string; lab
   general: { icon: Info, tone: 'bg-neutral-soft text-neutral', label: 'Notice' },
 };
 
+const ALLOWED_LINK_PATHS = ['/', '/notifications', '/settings', '/attendance', '/calendar', '/timetable', '/mark', '/section', '/reports', '/admin'];
+
 /** Old links (e.g. /calendar from earlier builds) are mapped to current routes. */
 function resolveLink(link: string | null | undefined): string | null {
   if (!link) return null;
   const trimmed = link.trim();
   if (!trimmed || !trimmed.startsWith('/')) return null;
-  if (trimmed === '/calendar') return '/attendance';
-  return trimmed;
+  if (trimmed.startsWith('//') || trimmed.includes('\\')) return null;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    if (trimmed.charCodeAt(i) < 32) return null;
+  }
+  let url: URL;
+  try {
+    url = new URL(trimmed, window.location.origin);
+  } catch {
+    return null;
+  }
+  if (url.origin !== window.location.origin) return null;
+  const allowed = ALLOWED_LINK_PATHS.some((prefix) =>
+    prefix === '/' ? url.pathname === '/' : url.pathname === prefix || url.pathname.startsWith(`${prefix}/`),
+  );
+  if (!allowed) return null;
+  const pathname = url.pathname === '/calendar' ? '/attendance' : url.pathname;
+  return `${pathname}${url.search}${url.hash}`;
 }
 
 export default function NotificationsPage() {
@@ -69,11 +86,19 @@ export default function NotificationsPage() {
 
   async function openNotification(notification: Notification) {
     if (!notification.read_at) {
-      // Optimistically mark it read straight away; the list refetches in the background.
+      // Optimistically mark it read straight away; roll back if the server rejects it.
       queryClient.setQueryData<Notification[]>(queryKeys.notifications, (prev) =>
         (prev ?? []).map((n) => (n.id === notification.id ? { ...n, read_at: new Date().toISOString() } : n)),
       );
-      markMutation.mutate([notification.id]);
+      const previousReadAt = notification.read_at;
+      markMutation.mutate([notification.id], {
+        onError: () => {
+          queryClient.setQueryData<Notification[]>(queryKeys.notifications, (prev) =>
+            (prev ?? []).map((n) => (n.id === notification.id ? { ...n, read_at: previousReadAt } : n)),
+          );
+          void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+        },
+      });
     }
     const target = resolveLink(notification.link);
     if (target && target !== '/notifications') navigate(target);

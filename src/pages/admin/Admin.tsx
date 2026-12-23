@@ -47,6 +47,7 @@ import {
   type RepWithProfile,
 } from '../../hooks/queries';
 import {
+  DEFAULT_SETTINGS,
   adminCreateSection,
   adminMoveStudent,
   adminRemoveStudentsBulk,
@@ -1201,6 +1202,7 @@ function RepsTab({
     <div className="space-y-5">
       <section aria-labelledby="reps-seats-heading">
         <SectionTitle
+          id="reps-seats-heading"
           title="Representative seats"
           subtitle="CR and LR have the same rights: mark attendance, review disputes and see reports for this section only."
         />
@@ -1431,12 +1433,36 @@ function RulesTab() {
   const [timezone, setTimezone] = useState(settings.timezone);
   const [timeoutEnabled, setTimeoutEnabled] = useState(settings.student_session_timeout_enabled);
   const [formError, setFormError] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const lastSettingsRef = useRef(settings);
 
   const timezoneOptions = useMemo(() => {
     const list = [...TIMEZONES];
     if (settings.timezone && !list.includes(settings.timezone)) list.unshift(settings.timezone);
     return list;
   }, [settings.timezone]);
+
+  const settingsLoaded = settings !== DEFAULT_SETTINGS;
+
+  useEffect(() => {
+    if (!settingsLoaded) void refreshSettings();
+  }, [settingsLoaded, refreshSettings]);
+
+  useEffect(() => {
+    if (lastSettingsRef.current === settings) return;
+    lastSettingsRef.current = settings;
+    if (dirty) return;
+    const timer = window.setTimeout(() => {
+      setThreshold(String(settings.attendance_threshold));
+      setWarning(String(settings.warning_threshold));
+      setExcused(settings.excused_counts_present);
+      setTimezone(settings.timezone);
+      setTimeoutEnabled(settings.student_session_timeout_enabled);
+      setFormError(null);
+      setDirty(false);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [settings, dirty]);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -1448,7 +1474,13 @@ function RulesTab() {
       if (!timezone.trim()) throw new Error('Choose a timezone.');
       return adminUpdateSettings(danger, warn, excused, timezone.trim(), timeoutEnabled);
     },
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
+      setThreshold(String(saved.attendance_threshold));
+      setWarning(String(saved.warning_threshold));
+      setExcused(saved.excused_counts_present);
+      setTimezone(saved.timezone);
+      setTimeoutEnabled(saved.student_session_timeout_enabled);
+      setDirty(false);
       setFormError(null);
       await refreshSettings();
       await Promise.all([
@@ -1471,20 +1503,20 @@ function RulesTab() {
     dangerNumber <= 100 &&
     warningNumber >= dangerNumber &&
     warningNumber <= 100;
-  const dirty =
-    threshold !== String(settings.attendance_threshold) ||
-    warning !== String(settings.warning_threshold) ||
-    excused !== settings.excused_counts_present ||
-    timezone !== settings.timezone ||
-    timeoutEnabled !== settings.student_session_timeout_enabled;
 
   return (
     <div className="space-y-5">
       <Card className="p-4 sm:p-5">
         <SectionTitle
+          id="rules-heading"
           title="Attendance rules"
           subtitle="Applies to every section, report, notification and student home screen. Saving recalculates everyone's risk state."
         />
+        {!settingsLoaded ? (
+          <Notice tone="neutral" role="status" className="mb-4">
+            Saved rules are still loading. The form will unlock once they arrive.
+          </Notice>
+        ) : null}
         <form
           className="space-y-5"
           onSubmit={(event) => {
@@ -1512,7 +1544,11 @@ function RulesTab() {
                 max={100}
                 step={1}
                 value={threshold}
-                onChange={(event) => setThreshold(event.target.value)}
+                onChange={(event) => {
+                  setThreshold(event.target.value);
+                  setDirty(true);
+                }}
+                disabled={!settingsLoaded}
                 className="tnum max-w-32"
               />
             </Field>
@@ -1529,7 +1565,11 @@ function RulesTab() {
                 max={100}
                 step={1}
                 value={warning}
-                onChange={(event) => setWarning(event.target.value)}
+                onChange={(event) => {
+                  setWarning(event.target.value);
+                  setDirty(true);
+                }}
+                disabled={!settingsLoaded}
                 className="tnum max-w-32"
               />
             </Field>
@@ -1553,7 +1593,11 @@ function RulesTab() {
           <div className="rounded-xl border border-line px-3.5">
             <Switch
               checked={excused}
-              onChange={setExcused}
+              onChange={(next) => {
+                setExcused(next);
+                setDirty(true);
+              }}
+              disabled={!settingsLoaded}
               label="OD and medical leave counts as present"
               description="When on, approved on-duty and medical absences count as attended in percentages, risk states and exports. When off, they count as missed."
             />
@@ -1562,14 +1606,27 @@ function RulesTab() {
           <div className="rounded-xl border border-line px-3.5">
             <Switch
               checked={timeoutEnabled}
-              onChange={setTimeoutEnabled}
+              onChange={(next) => {
+                setTimeoutEnabled(next);
+                setDirty(true);
+              }}
+              disabled={!settingsLoaded}
               label="Student session timeout (3 minutes)"
               description="When on, student accounts are signed out automatically 3 minutes after signing in and see a countdown in the app. Turn off to let students stay signed in. Representatives and admins are never signed out by this timer."
             />
           </div>
 
           <Field label="College timezone" htmlFor="rules-timezone" hint="Used for “today”, daily reminders and timestamps.">
-            <Select id="rules-timezone" value={timezone} onChange={(event) => setTimezone(event.target.value)} className="sm:max-w-sm">
+            <Select
+              id="rules-timezone"
+              value={timezone}
+              onChange={(event) => {
+                setTimezone(event.target.value);
+                setDirty(true);
+              }}
+              disabled={!settingsLoaded}
+              className="sm:max-w-sm"
+            >
               {timezoneOptions.map((zone) => (
                 <option key={zone} value={zone}>
                   {zone}
@@ -1579,10 +1636,10 @@ function RulesTab() {
           </Field>
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
-            {dirty ? <span className="mr-auto text-xs text-muted">Unsaved changes</span> : null}
+            {dirty && settingsLoaded ? <span className="mr-auto text-xs text-muted">Unsaved changes</span> : null}
             <Button
               variant="ghost"
-              disabled={!dirty || saveMutation.isPending}
+              disabled={!settingsLoaded || !dirty || saveMutation.isPending}
               onClick={() => {
                 setThreshold(String(settings.attendance_threshold));
                 setWarning(String(settings.warning_threshold));
@@ -1590,11 +1647,17 @@ function RulesTab() {
                 setTimezone(settings.timezone);
                 setTimeoutEnabled(settings.student_session_timeout_enabled);
                 setFormError(null);
+                setDirty(false);
               }}
             >
               Discard
             </Button>
-            <Button type="submit" icon={Settings2} loading={saveMutation.isPending} disabled={!dirty || !previewValid}>
+            <Button
+              type="submit"
+              icon={Settings2}
+              loading={saveMutation.isPending}
+              disabled={!settingsLoaded || !dirty || !previewValid}
+            >
               Save rules
             </Button>
           </div>

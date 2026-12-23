@@ -244,6 +244,7 @@ export function SectionTimetable({ sectionId }: { sectionId: string }) {
           {/* Subjects */}
           <section aria-labelledby="rep-subjects-heading">
             <SectionTitle
+              id="rep-subjects-heading"
               title="Subjects"
               subtitle="Courses taught in your section. Add one before scheduling its classes."
               action={
@@ -326,6 +327,7 @@ export function SectionTimetable({ sectionId }: { sectionId: string }) {
           {/* Timetable */}
           <section aria-labelledby="rep-timetable-heading">
             <SectionTitle
+              id="rep-timetable-heading"
               title="Weekly timetable"
               subtitle="Periods for Monday to Sunday. Changes show up for every student in your section."
               action={

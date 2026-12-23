@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +93,7 @@ import com.studentattendance.app.util.riskState
 import com.studentattendance.app.util.timeAgo
 import com.studentattendance.app.util.validateEmail
 import com.studentattendance.app.util.validateImportRow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -125,6 +127,8 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
     val suspiciousHandle = useAsync("section-suspicious", state.dataVersion) {
         try {
             vm.api.getSuspiciousActivity(null)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             null
         }
@@ -132,6 +136,8 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
     val sectionsHandle = useAsync("section-all-list", state.dataVersion) {
         try {
             vm.api.fetchSections()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             emptyList()
         }
@@ -139,6 +145,8 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
     val repsHandle = useAsync("section-reps", sectionId, state.dataVersion) {
         try {
             vm.api.fetchSectionReps(sectionId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             emptyList()
         }
@@ -148,9 +156,9 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
     }
     val context = LocalContext.current
 
-    var filter by remember { mutableStateOf("all") }
-    var search by remember { mutableStateOf("") }
-    var showEarlier by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf("all") }
+    var search by rememberSaveable { mutableStateOf("") }
+    var showEarlier by rememberSaveable { mutableStateOf(false) }
     var decision by remember { mutableStateOf<Pair<StudentDisputeRow, Boolean>?>(null) }
     var resolving by remember { mutableStateOf(false) }
 
@@ -161,9 +169,9 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
     var addEmail by remember { mutableStateOf("") }
     var addError by remember { mutableStateOf<String?>(null) }
     var addBusy by remember { mutableStateOf(false) }
-    var addedRegNo by remember { mutableStateOf<String?>(null) }
-    var addedName by remember { mutableStateOf("") }
-    var addedPassword by remember { mutableStateOf("") }
+    var addedRegNo by rememberSaveable { mutableStateOf<String?>(null) }
+    var addedName by rememberSaveable { mutableStateOf("") }
+    var addedPassword by rememberSaveable { mutableStateOf("") }
     var manageStudent by remember { mutableStateOf<OverviewStudent?>(null) }
     var moveTarget by remember { mutableStateOf("") }
     var moveBusy by remember { mutableStateOf(false) }
@@ -475,7 +483,7 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
                             timezone = timezone,
                             busy = resolving,
                             onApprove = { decision = dispute to true },
-                            onReject = { dispute to false },
+                            onReject = { decision = dispute to false },
                         )
                     }
                 }

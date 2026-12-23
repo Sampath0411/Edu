@@ -52,68 +52,68 @@ internal fun MarkDateChooser(
     var date by dateState
     var datePickerOpen by datePickerOpenState
 
-        // Date chooser
-        AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppIconButton(
-                    icon = Icons.Outlined.ChevronLeft,
-                    contentDescription = "Previous day",
-                    onClick = { date = addDays(date, -1) },
+    // Date chooser
+    AppCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppIconButton(
+                icon = Icons.Outlined.ChevronLeft,
+                contentDescription = "Previous day",
+                onClick = { date = addDays(date, -1) },
+            )
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                Text(
+                    relativeDayLabel(date, today),
+                    fontFamily = DisplayFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = c.ink,
                 )
-                Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                    Text(
-                        relativeDayLabel(date, today),
-                        fontFamily = DisplayFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = c.ink,
-                    )
-                    Text(formatDate(date, "weekday"), fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
-                }
-                if (date != today) {
-                    AppButton(
-                        text = "Today",
-                        onClick = { date = today },
-                        variant = ButtonVariant.SECONDARY,
-                        size = ButtonSize.SM,
-                        icon = Icons.Outlined.Refresh,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-                AppIconButton(
-                    icon = Icons.Outlined.ChevronRight,
-                    contentDescription = "Next day",
-                    onClick = { if (date < today) date = addDays(date, 1) },
-                    enabled = date < today,
+                Text(formatDate(date, "weekday"), fontFamily = BodyFont, fontSize = 13.sp, color = c.muted)
+            }
+            if (date != today) {
+                AppButton(
+                    text = "Today",
+                    onClick = { date = today },
+                    variant = ButtonVariant.SECONDARY,
+                    size = ButtonSize.SM,
+                    icon = Icons.Outlined.Refresh,
                 )
+                Spacer(Modifier.width(6.dp))
             }
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                onClick = { datePickerOpen = true },
-                shape = RoundedCornerShape(12.dp),
-                color = c.surface,
-                border = BorderStroke(1.dp, c.line),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(formatDate(date, "medium"), fontFamily = BodyFont, fontSize = 15.sp, color = c.ink)
-                    Icon(Icons.Outlined.CalendarMonth, contentDescription = "Choose a date", tint = c.muted)
-                }
-            }
-        }
-
-        if (datePickerOpen) {
-            IsoDatePickerDialog(
-                initialIso = date,
-                onDismiss = { datePickerOpen = false },
-                onSelect = { iso -> date = if (iso > today) today else iso },
+            AppIconButton(
+                icon = Icons.Outlined.ChevronRight,
+                contentDescription = "Next day",
+                onClick = { if (date < today) date = addDays(date, 1) },
+                enabled = date < today,
             )
         }
+        Spacer(Modifier.height(10.dp))
+        Surface(
+            onClick = { datePickerOpen = true },
+            shape = RoundedCornerShape(12.dp),
+            color = c.surface,
+            border = BorderStroke(1.dp, c.line),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(formatDate(date, "medium"), fontFamily = BodyFont, fontSize = 15.sp, color = c.ink)
+                Icon(Icons.Outlined.CalendarMonth, contentDescription = "Choose a date", tint = c.muted)
+            }
+        }
+    }
+
+    if (datePickerOpen) {
+        IsoDatePickerDialog(
+            initialIso = date,
+            onDismiss = { datePickerOpen = false },
+            onSelect = { iso -> date = if (iso > today) today else iso },
+        )
+    }
 }

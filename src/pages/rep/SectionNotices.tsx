@@ -76,12 +76,13 @@ export function SectionNotices({ sectionId }: { sectionId: string }) {
     <div className="space-y-8">
       <section aria-labelledby="notice-composer-heading">
         <SectionTitle
+          id="notice-composer-heading"
           title="Send a notice"
           subtitle="Every student in your section gets it in Alerts right away - and on their devices if push is on."
         />
         <Card className="p-5 sm:p-6">
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
-            <div id="notice-composer-heading" className="flex items-center gap-3">
+            <div className="flex items-center gap-3">
               <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
                 <Megaphone aria-hidden className="size-5" />
               </span>
@@ -148,7 +149,7 @@ export function SectionNotices({ sectionId }: { sectionId: string }) {
       </section>
 
       <section aria-labelledby="recent-notices-heading">
-        <SectionTitle title="Recent notices" subtitle="What your section has been sent recently." />
+        <SectionTitle id="recent-notices-heading" title="Recent notices" subtitle="What your section has been sent recently." />
         {noticesQuery.isLoading ? (
           <SkeletonCard lines={3} />
         ) : noticesQuery.isError ? (

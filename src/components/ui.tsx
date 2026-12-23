@@ -92,11 +92,11 @@ export function Card({ className, children, as: As = 'div' }: { className?: stri
   return <As className={cx('card', className)}>{children}</As>;
 }
 
-export function SectionTitle({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
+export function SectionTitle({ id, title, subtitle, action }: { id?: string; title: string; subtitle?: string; action?: ReactNode }) {
   return (
     <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-baseline sm:justify-between">
       <div className="min-w-0">
-        <h2 className="text-xl leading-[1.3] font-semibold">{title}</h2>
+        <h2 id={id} className="text-xl leading-[1.3] font-semibold">{title}</h2>
         {subtitle ? <p className="mt-0.5 text-sm text-muted">{subtitle}</p> : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}

@@ -132,6 +132,8 @@ fun NotificationsScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Uni
                                     vm.updateUnreadCount(0)
                                     handle.reload()
                                     vm.bumpDataVersion()
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
                                 } catch (e: Throwable) {
                                     markError = errorMessage(e, "Could not update your alerts.")
                                 } finally {
@@ -209,6 +211,8 @@ fun NotificationsScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Uni
                                                 markedFeedback = true
                                                 vm.refreshUnreadCount()
                                                 handle.reload()
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
                                             } catch (e: Throwable) {
                                                 markError = errorMessage(e, "Could not update your alerts.")
                                             }

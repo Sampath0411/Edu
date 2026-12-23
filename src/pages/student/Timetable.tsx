@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { CalendarDays, Clock, Coffee, MapPin, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { PageHeading } from '../../components/layout';
@@ -60,6 +60,7 @@ export default function StudentTimetablePage() {
   const today = todayIn(settings.timezone);
   const todayDow = isoDayOfWeek(today);
   const [selectedDay, setSelectedDay] = useState<number>(todayDow);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const timetableQuery = useTimetable(sectionId);
   const subjectsQuery = useSectionSubjects(sectionId, false);
@@ -77,16 +78,28 @@ export default function StudentTimetablePage() {
     return groups;
   }, [timetableQuery.data, subjectsQuery.data]);
 
-  const upcomingHolidays = useMemo(() => {
+  const weekHolidays = useMemo(() => {
     const weekStart = startOfWeek(today);
     const weekEnd = addDays(weekStart, 6);
     return (holidaysQuery.data ?? []).filter(
-      (h) => h.date >= today && h.date <= weekEnd && (h.section_id === null || h.section_id === sectionId),
+      (h) => h.date >= weekStart && h.date <= weekEnd && (h.section_id === null || h.section_id === sectionId),
     );
   }, [holidaysQuery.data, today, sectionId]);
 
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % WEEKDAYS_SHORT.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + WEEKDAYS_SHORT.length) % WEEKDAYS_SHORT.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = WEEKDAYS_SHORT.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    setSelectedDay(nextIndex + 1);
+    tabRefs.current[nextIndex]?.focus();
+  }
+
   const holidayForDate = (iso: string) =>
-    upcomingHolidays.find((h) => h.date === iso && (h.section_id === null || h.section_id === sectionId)) ?? null;
+    weekHolidays.find((h) => h.date === iso && (h.section_id === null || h.section_id === sectionId)) ?? null;
 
   const selectedDate = addDays(startOfWeek(today), selectedDay - 1);
   const selectedHoliday = holidayForDate(selectedDate);
@@ -116,30 +129,48 @@ export default function StudentTimetablePage() {
       ) : timetableQuery.isError ? (
         <ErrorState message="Your timetable could not be loaded." onRetry={() => void timetableQuery.refetch()} />
       ) : weekHasNoClasses ? (
-        <Card>
-          <EmptyState
-            icon={CalendarDays}
-            title="No timetable published yet"
-            description="Once your CR, LR or admin adds the weekly timetable for your section, it will show up here."
-          />
-        </Card>
+        <>
+          {holidaysQuery.isError ? (
+            <ErrorState message="Holidays could not be loaded." onRetry={() => void holidaysQuery.refetch()} />
+          ) : null}
+          <Card>
+            <EmptyState
+              icon={CalendarDays}
+              title="No timetable published yet"
+              description="Once your CR, LR or admin adds the weekly timetable for your section, it will show up here."
+            />
+          </Card>
+        </>
       ) : (
         <>
-          {upcomingHolidays.length > 0 ? (
+          {holidaysQuery.isError ? (
+            <ErrorState message="Holidays could not be loaded." onRetry={() => void holidaysQuery.refetch()} />
+          ) : weekHolidays.length > 0 ? (
             <section aria-labelledby="holidays-heading">
-              <SectionTitle title="Holidays this week" />
-              <ul className="grid gap-2.5 sm:grid-cols-2" id="holidays-heading">
-                {upcomingHolidays.map((holiday) => (
-                  <Card as="li" key={holiday.id} className="flex items-center gap-3 px-4 py-3">
-                    <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-warning-soft text-warning">
-                      <Coffee aria-hidden className="size-5" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="font-semibold text-ink">{holiday.title}</p>
-                      <p className="text-sm text-muted">{formatDate(holiday.date, 'weekday')}</p>
-                    </div>
-                  </Card>
-                ))}
+              <SectionTitle id="holidays-heading" title="Holidays this week" />
+              <ul className="grid gap-2.5 sm:grid-cols-2">
+                {weekHolidays.map((holiday) => {
+                  const isPast = holiday.date < today;
+                  return (
+                    <Card
+                      as="li"
+                      key={holiday.id}
+                      className={cx('flex items-center gap-3 px-4 py-3', isPast && 'opacity-70')}
+                    >
+                      <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-warning-soft text-warning">
+                        <Coffee aria-hidden className="size-5" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-ink">{holiday.title}</p>
+                        <p className="text-sm text-muted">
+                          {formatDate(holiday.date, 'weekday')}
+                          {isPast ? ' · Past' : holiday.date === today ? ' · Today' : ''}
+                        </p>
+                      </div>
+                      {isPast ? <Badge tone="neutral">Past</Badge> : holiday.date === today ? <Badge tone="warning">Today</Badge> : null}
+                    </Card>
+                  );
+                })}
               </ul>
             </section>
           ) : null}
@@ -158,11 +189,17 @@ export default function StudentTimetablePage() {
                 return (
                   <button
                     key={label}
+                    ref={(node) => {
+                      tabRefs.current[index] = node;
+                    }}
                     type="button"
                     role="tab"
+                    id={`timetable-day-tab-${day}`}
                     aria-selected={active}
                     aria-controls="day-panel"
+                    tabIndex={active ? 0 : -1}
                     onClick={() => setSelectedDay(day)}
+                    onKeyDown={(event) => handleTabKeyDown(event, index)}
                     className={cx(
                       'flex min-h-16 min-w-[4.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-2 transition-colors duration-100',
                       active
@@ -179,7 +216,7 @@ export default function StudentTimetablePage() {
               })}
             </div>
 
-            <div id="day-panel" role="tabpanel" aria-label={WEEKDAYS[selectedDay - 1]} className="mt-4">
+            <div id="day-panel" role="tabpanel" aria-labelledby={`timetable-day-tab-${selectedDay}`} className="mt-4">
               <SectionTitle
                 title={WEEKDAYS[selectedDay - 1]}
                 subtitle={
@@ -214,8 +251,8 @@ export default function StudentTimetablePage() {
 
           {/* Whole week at a glance (desktop) */}
           <section className="hidden lg:block" aria-labelledby="week-heading">
-            <SectionTitle title="Whole week" subtitle="Regular periods for Monday to Sunday." />
-            <div id="week-heading" className="grid grid-cols-7 gap-2.5">
+            <SectionTitle id="week-heading" title="Whole week" subtitle="Regular periods for Monday to Sunday." />
+            <div className="grid grid-cols-7 gap-2.5">
               {WEEKDAYS_SHORT.map((label, index) => {
                 const day = index + 1;
                 const slots = byDay[day] ?? [];

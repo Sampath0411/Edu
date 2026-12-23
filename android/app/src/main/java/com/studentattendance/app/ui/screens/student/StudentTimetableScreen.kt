@@ -87,6 +87,8 @@ fun StudentTimetableScreen(vm: AppViewModel, state: AppUiState) {
     val holidaysHandle = useAsync("timetable-holidays", state.dataVersion) {
         try {
             vm.api.fetchHolidays()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Throwable) {
             emptyList()
         }

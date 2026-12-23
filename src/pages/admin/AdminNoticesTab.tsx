@@ -86,12 +86,13 @@ export function AdminNoticesTab({ section, sections }: { section: Section; secti
     <div className="space-y-8">
       <section aria-labelledby="admin-notice-composer-heading">
         <SectionTitle
+          id="admin-notice-composer-heading"
           title="Send a notice"
           subtitle="Students get it in Alerts right away - and on their devices if push is on. Choose one section or every student."
         />
         <Card className="p-5 sm:p-6">
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
-            <div id="admin-notice-composer-heading" className="flex items-center gap-3">
+            <div className="flex items-center gap-3">
               <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
                 <Megaphone aria-hidden className="size-5" />
               </span>
@@ -166,7 +167,7 @@ export function AdminNoticesTab({ section, sections }: { section: Section; secti
       </section>
 
       <section aria-labelledby="admin-notice-history-heading">
-        <SectionTitle title="Sent notices" subtitle="Every notice sent from the admin console, newest first." />
+        <SectionTitle id="admin-notice-history-heading" title="Sent notices" subtitle="Every notice sent from the admin console, newest first." />
         {noticesQuery.isLoading ? (
           <SkeletonCard lines={3} />
         ) : noticesQuery.isError ? (

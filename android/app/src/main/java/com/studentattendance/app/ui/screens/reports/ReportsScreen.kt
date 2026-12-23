@@ -157,7 +157,7 @@ fun ReportsScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit) {
         !isValidIsoDate(from) || !isValidIsoDate(to) -> "Choose a valid start and end date."
         from > to -> "The start date must be on or before the end date."
         rangeDays(from, to) > 366 -> "Reports can cover at most one year at a time."
-        to > addDays(today, 1) -> "The end date cannot be in the future."
+        to > today -> "The end date cannot be in the future."
         else -> null
     }
 
@@ -196,6 +196,8 @@ fun ReportsScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit) {
                     if (kind == "excel") "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" else "application/pdf",
                 )
                 vm.toast(if (kind == "excel") "Excel report is ready to share." else "PDF report is ready to share.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 vm.toast(errorMessage(e, "Could not create the export. Please try again."))
             } finally {

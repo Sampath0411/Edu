@@ -18,6 +18,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from 'npm:@
 import { HttpError, fail, json, methodNotAllowed, preflight, readJson } from '../_shared/http.ts';
 import { allowedOrigins } from '../_shared/http.ts';
 import { anonClient, claimSessionForProfile, requireCaller, serviceClient, syntheticEmail } from '../_shared/auth.ts';
+import { enforceAuthRateLimit } from '../_shared/rateLimit.ts';
 import { normalizeRegNo, REG_NO_RE } from '../_shared/util.ts';
 
 const RP_NAME = 'Student Attendance';
@@ -67,6 +68,7 @@ Deno.serve(async (req) => {
     // ------------------------------------------------------------------ register
     if (action === 'register-options') {
       const caller = await requireCaller(req);
+      await enforceAuthRateLimit(db, req, `passkeys:register-options:${caller.id}`, { limit: 30, windowSeconds: 60 });
       const { data: existing, error } = await db
         .from('passkeys')
         .select('credential_id, transports')
@@ -106,6 +108,7 @@ Deno.serve(async (req) => {
 
     if (action === 'register-verify') {
       const caller = await requireCaller(req);
+      await enforceAuthRateLimit(db, req, `passkeys:register-verify:${caller.id}`, { limit: 30, windowSeconds: 60 });
       const challengeId = uuidLike(body.challenge_id);
       const response = body.response as RegistrationResponseJSON | undefined;
       const labelRaw = String(body.device_label ?? '').trim().slice(0, 60);
@@ -175,36 +178,40 @@ Deno.serve(async (req) => {
 
     // --------------------------------------------------------------------- login
     if (action === 'login-options') {
+      await enforceAuthRateLimit(db, req, 'passkeys:login-options', { limit: 30, windowSeconds: 60 });
       const regNo = normalizeRegNo(body.reg_no);
       const discoverable = regNo === '';
       if (!discoverable && !REG_NO_RE.test(regNo)) throw new HttpError(400, 'Enter a valid register number.');
 
-      const notAvailable = 'Passkey sign-in is not set up for this register number. Sign in with your password, then add a passkey in Settings → Security.';
-
       let profileId: string | null = null;
-      let allowCredentials: { id: string; transports: ReturnType<typeof normalizeTransports> }[] | undefined;
+      let allowCredentials: { id: string; transports: ReturnType<typeof normalizeTransports> }[] = [];
 
       if (!discoverable) {
-        const { data: profile } = await db
+        // Unknown register numbers get the same options response as accounts
+        // with passkeys (an empty allowCredentials list) so this endpoint cannot
+        // be used to enumerate accounts.
+        const { data: profile, error: profileError } = await db
           .from('profiles')
           .select('id')
           .eq('reg_no', regNo)
           .maybeSingle();
-        if (!profile) throw new HttpError(404, notAvailable);
+        if (profileError) throw new HttpError(500, 'Could not load passkeys.');
 
-        const { data: passkeys, error: keysError } = await db
-          .from('passkeys')
-          .select('credential_id, transports')
-          .eq('profile_id', profile.id)
-          .order('created_at', { ascending: true });
-        if (keysError) throw new HttpError(500, 'Could not load passkeys.');
-        if (!passkeys || passkeys.length === 0) throw new HttpError(404, notAvailable);
-
-        profileId = profile.id;
-        allowCredentials = passkeys.map((p: { credential_id: string; transports: unknown }) => ({
-          id: p.credential_id,
-          transports: normalizeTransports(p.transports),
-        }));
+        if (profile) {
+          const { data: passkeys, error: keysError } = await db
+            .from('passkeys')
+            .select('credential_id, transports')
+            .eq('profile_id', profile.id)
+            .order('created_at', { ascending: true });
+          if (keysError) throw new HttpError(500, 'Could not load passkeys.');
+          if (passkeys && passkeys.length > 0) {
+            profileId = profile.id;
+            allowCredentials = passkeys.map((p: { credential_id: string; transports: unknown }) => ({
+              id: p.credential_id,
+              transports: normalizeTransports(p.transports),
+            }));
+          }
+        }
       } else {
         // Discoverable sign-in: if the server has no passkeys at all there is
         // nothing a browser picker could match (any passkey shown locally is
@@ -225,7 +232,7 @@ Deno.serve(async (req) => {
       // for this site, so sign-in stays a single tap.
       const authOptions = await generateAuthenticationOptions({
         rpID: rp,
-        ...(allowCredentials ? { allowCredentials } : {}),
+        ...(discoverable ? {} : { allowCredentials }),
         userVerification: 'required',
         timeout: 120_000,
       });
@@ -242,6 +249,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'login-verify') {
+      await enforceAuthRateLimit(db, req, 'passkeys:login-verify', { limit: 30, windowSeconds: 60 });
       const challengeId = uuidLike(body.challenge_id);
       const response = body.response as AuthenticationResponseJSON | undefined;
       if (!challengeId || !response || typeof response !== 'object' || typeof response.id !== 'string') {

@@ -23,7 +23,10 @@ import androidx.work.WorkerParameters
 import com.studentattendance.app.MainActivity
 import com.studentattendance.app.R
 import com.studentattendance.app.StudentAttendanceApp
+import com.studentattendance.app.data.ApiException
 import com.studentattendance.app.data.NotificationItem
+import com.studentattendance.app.ui.sessionIdFromToken
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 class NotificationPollWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
@@ -34,9 +37,18 @@ class NotificationPollWorker(appContext: Context, params: WorkerParameters) : Co
         if (!store.hasStoredSession) return Result.success()
         val userId = store.userId ?: return Result.success()
         return try {
-            container.service.accessToken()
+            val token = container.service.accessToken()
+            val sessionId = sessionIdFromToken(token) ?: return Result.success()
+            if (!container.attendanceApi.checkActiveSession(sessionId)) {
+                // Session was replaced or is no longer valid: skip quietly, no retry loop.
+                return Result.success()
+            }
             NotificationSync.sync(applicationContext, container.attendanceApi, store, userId, notifyNew = true)
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            if (e.status == 401) Result.success() else Result.retry()
         } catch (_: Throwable) {
             Result.retry()
         }
@@ -47,12 +59,21 @@ class OfflineSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
     override suspend fun doWork(): Result {
         val app = applicationContext as? StudentAttendanceApp ?: return Result.success()
         val container = app.container
+        val store = container.store
+        if (!store.hasStoredSession) return Result.success()
+        val userId = store.userId ?: return Result.success()
         return try {
-            val result = container.offlineQueue.flush()
+            val result = container.offlineQueue.flush(userId)
             if (result.synced > 0) {
                 postSyncNotice(applicationContext, result.synced)
             }
-            if (result.failed > 0 && result.synced == 0) Result.retry() else Result.success()
+            when {
+                result.authExpired -> Result.success()
+                result.failed > 0 && result.synced == 0 -> Result.retry()
+                else -> Result.success()
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             Result.retry()
         }

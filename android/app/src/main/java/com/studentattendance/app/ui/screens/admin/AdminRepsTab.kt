@@ -137,6 +137,8 @@ internal fun AdminRepsTab(
                 fullName = ""
                 email = ""
                 vm.bumpDataVersion()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 formError = errorMessage(e, "Could not add the representative.")
             } finally {
@@ -165,6 +167,8 @@ internal fun AdminRepsTab(
                 assignSeat = null
                 assignProfileId = ""
                 vm.bumpDataVersion()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 vm.toast(errorMessage(e, "Could not assign the representative."))
                 assignSeat = null
@@ -189,6 +193,8 @@ internal fun AdminRepsTab(
                     vm.toast("${result.fullName ?: result.regNo} is now a student.")
                     removeTarget = null
                     vm.bumpDataVersion()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Throwable) {
                     vm.toast(errorMessage(e, "Could not remove the representative."))
                     removeTarget = null

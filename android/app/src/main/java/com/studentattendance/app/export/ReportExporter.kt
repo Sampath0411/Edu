@@ -114,6 +114,22 @@ fun shareFile(context: Context, file: File, mime: String) {
     context.startActivity(chooser)
 }
 
+/** Temporary credentials live in the cache so the OS can reclaim them and they stay short-lived. */
+private fun credentialsDir(context: Context): File {
+    val dir = File(context.cacheDir, "exports")
+    if (!dir.exists()) dir.mkdirs()
+    val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+    try {
+        dir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name.contains("credentials", ignoreCase = true) && f.lastModified() < cutoff) {
+                f.delete()
+            }
+        }
+    } catch (_: Throwable) {
+    }
+    return dir
+}
+
 fun exportCredentialsCsv(context: Context, rows: List<TempCredentials>, filenameBase: String): File {
     val escaped = rows.map { r ->
         listOf(
@@ -124,7 +140,7 @@ fun exportCredentialsCsv(context: Context, rows: List<TempCredentials>, filename
         ).joinToString(",") { csvEscape(it) }
     }
     val csv = "\uFEFF" + (listOf("Register number,Full name,Temporary password,Sign-in email") + escaped).joinToString("\r\n") + "\r\n"
-    val file = File(exportsDir(context), "${safeFilename(filenameBase).ifEmpty { "credentials" }}.csv")
+    val file = File(credentialsDir(context), "${safeFilename(filenameBase).ifEmpty { "credentials" }}.csv")
     file.writeText(csv, Charsets.UTF_8)
     return file
 }
@@ -139,9 +155,13 @@ fun templateCsv(context: Context): File {
 }
 
 private fun csvEscape(value: String): String {
-    return if (value.any { it == ',' || it == '"' || it == '\r' || it == '\n' } || value != value.trim()) {
-        "\"" + value.replace("\"", "\"\"") + "\""
-    } else value
+    // Neutralize spreadsheet formula injection: cells starting with = + - @ (or tab/CR)
+    // are prefixed with an apostrophe so Excel/Sheets treat them as plain text.
+    val first = value.firstOrNull()
+    val safe = if (first != null && first in "=+-@\t\r") "'$value" else value
+    return if (safe.any { it == ',' || it == '"' || it == '\r' || it == '\n' } || safe != safe.trim()) {
+        "\"" + safe.replace("\"", "\"\"") + "\""
+    } else safe
 }
 
 // --- Excel (.xlsx) writer ---------------------------------------------------
@@ -355,13 +375,29 @@ fun exportReportPdf(context: Context, report: SectionReport, meta: ReportExportM
     val neutralPaint = Paint(body).apply { color = Color.rgb(120, 128, 125) }
 
     val subjects = matrix.subjects
-    val fixedLeft = 64f + 150f
+    val fixedLeft = 64f
     val overallW = 96f
-    val available = pageW - margin * 2 - fixedLeft - overallW
-    val subjectW = if (subjects.isEmpty()) 0f else (available / subjects.size).coerceAtLeast(48f)
-    val widths = mutableListOf(64f, 150f)
-    repeat(subjects.size) { widths.add(subjectW) }
+    val contentWidth = pageW - margin * 2
+    var nameW = 150f
+    var subjectW = if (subjects.isEmpty()) {
+        0f
+    } else {
+        (contentWidth - fixedLeft - nameW - overallW) / subjects.size
+    }
+    // With many subjects, give up some width from the name column first, then clamp
+    // subject columns so the table never runs past the right margin.
+    if (subjects.isNotEmpty() && subjectW < 36f) {
+        nameW = 100f
+        subjectW = (contentWidth - fixedLeft - nameW - overallW) / subjects.size
+    }
+    val widths = mutableListOf(fixedLeft, nameW)
+    repeat(subjects.size) { widths.add(subjectW.coerceAtLeast(12f)) }
     widths.add(overallW)
+    val overflow = widths.sum()
+    if (overflow > contentWidth) {
+        val scale = contentWidth / overflow
+        for (i in widths.indices) widths[i] = widths[i] * scale
+    }
     val headers = mutableListOf("Reg no", "Name")
     subjects.forEach { headers.add(it.code) }
     headers.add("Overall")
@@ -370,10 +406,17 @@ fun exportReportPdf(context: Context, report: SectionReport, meta: ReportExportM
     var canvas: Canvas? = null
     var pageNumber = 0
     var y = 0f
-    val pageNumbers = mutableListOf<Pair<PdfDocument.Page, Int>>()
+
+    fun finishCurrentPage() {
+        val p = page ?: return
+        p.canvas.drawText("Page $pageNumber", pageW - margin - 36f, pageH - 16f, footer)
+        p.canvas.drawText("Student Attendance", margin, pageH - 16f, footer)
+        doc.finishPage(p)
+        page = null
+    }
 
     fun startPage() {
-        page?.let { doc.finishPage(it) }
+        finishCurrentPage()
         val p = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, ++pageNumber).create())
         page = p
         canvas = p.canvas
@@ -434,10 +477,8 @@ fun exportReportPdf(context: Context, report: SectionReport, meta: ReportExportM
         c.drawLine(margin, y + 17f, pageW - margin, y + 17f, linePaint)
         y += 19f
     }
-    page?.let { doc.finishPage(it) }
+    finishCurrentPage()
 
-    // Footer pass on a copy of pages: PdfDocument doesn't support re-drawing a finished page, so
-    // add the footer on each page when created is complex; instead pages already contain content.
     val file = File(exportsDir(context), "attendance-${safeFilename(meta.sectionName).ifEmpty { "section" }}-${meta.from}-to-${meta.to}.pdf")
     FileOutputStream(file).use { out -> doc.writeTo(out) }
     doc.close()
