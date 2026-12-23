@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Shown by the system before the first Compose frame (cold start). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/bg_light" />
+    <item android:drawable="@color/splash_bg" />
     <item
-        android:width="112dp"
-        android:height="112dp"
+        android:width="96dp"
+        android:height="96dp"
         android:gravity="center"
         android:drawable="@drawable/ic_splash_logo" />
 </layer-list>

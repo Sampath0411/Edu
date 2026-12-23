@@ -1,3 +1,8 @@
+## What's new in 1.2.8
+
+- **New cinematic startup animation** - the app now opens with a dark title-card animation: the giant gradient "Student Attendance" wordmark sweeps in, flips over a bright gradient panel, then shrinks into a centred gradient lockup with the app badge, tagline and loading dots.
+- **Seamless cold-start screen** - the system launch screen now matches the dark navy splash background, so opening the app flows straight into the animation without a light flash.
+
 ## What's new in 1.2.7
 
 - **New Liquid glass theme** - a standalone appearance option in Settings on web and Android with an animated glass backdrop, frosted surfaces and the aurora palette. It overrides the light, dark and system choices until you switch back.
