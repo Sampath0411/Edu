@@ -1,3 +1,7 @@
+## What's new in 1.2.10
+
+- **Startup animation fix on Android 10 and below** - the system splash screen is no longer held over the app while boot loading finishes, so the "Student Attendance" startup animation now plays on every cold start instead of being hidden behind the splash.
+
 ## What's new in 1.2.9
 
 - **Polished startup animation** - the gradient "Student Attendance" wordmark and bright panel phase now stay fully visible on every screen size with no clipped letters, and the panel crossfades cleanly back to the dark gradient lockup without a dark ghost frame.

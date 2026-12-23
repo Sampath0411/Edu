@@ -36,11 +36,13 @@ class MainActivity : FragmentActivity() {
     private val viewModel: AppViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val splash = installSplashScreen()
+        // Let the system splash exit on the first frame. The Compose StartupSplash
+        // already stays up while booting, and holding the system splash overlay here
+        // hid that animation on Android 10 and earlier while booting finished.
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         UpdateScheduler.schedule(applicationContext)
-        splash.setKeepOnScreenCondition { viewModel.state.value.booting }
         viewModel.handleNotificationIntent(intent)
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
