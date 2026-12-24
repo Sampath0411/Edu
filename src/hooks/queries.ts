@@ -3,10 +3,12 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
-import { ApiError, fetchAdminNotices, getMyAttendance, getSectionOverview, getSectionReport, getSuspiciousActivity } from '../lib/api';
+import { ApiError, fetchAdminNotices, getMyAttendance, getMyCalendar, getSectionOverview, getSectionReport, getSuspiciousActivity } from '../lib/api';
+import { getCachedRead, isOfflineLikeError, markCacheFallback, markCacheFresh, putCachedRead } from '../lib/offline';
 import { STATIC_QUERY_STALE_TIME_MS } from '../lib/sync';
 import type {
   AttendanceStatus,
+  CalendarSession,
   ClassSession,
   Dispute,
   Notification,
@@ -24,6 +26,7 @@ import type {
 
 export const queryKeys = {
   myAttendance: ['my-attendance'] as const,
+  myCalendar: (from: string, to: string) => ['my-calendar', from, to] as const,
   notifications: ['notifications'] as const,
   preferences: ['notification-preferences'] as const,
   sections: ['sections'] as const,
@@ -44,11 +47,56 @@ export const queryKeys = {
   suspicious: ['suspicious'] as const,
 };
 
+// --- Offline read cache -----------------------------------------------------
+
+// Set by AuthContext to the signed-in student/representative profile id (null
+// for admins, so admin tools and reports always require a live connection).
+let readCacheUserId: string | null = null;
+
+export function setReadCacheUser(userId: string | null): void {
+  readCacheUserId = userId;
+}
+
+async function cachedRead<T>(cacheKey: string, fetcher: () => Promise<T>): Promise<T> {
+  const userId = readCacheUserId;
+  try {
+    const data = await fetcher();
+    markCacheFresh();
+    if (userId) void putCachedRead(userId, cacheKey, data);
+    return data;
+  } catch (error) {
+    if (userId && isOfflineLikeError(error)) {
+      const cached = await getCachedRead(userId, cacheKey);
+      if (cached) {
+        markCacheFallback(cached.savedAt);
+        return cached.data as T;
+      }
+    }
+    throw error;
+  }
+}
+
+function readKey(key: unknown, scope?: string): string {
+  return JSON.stringify(scope ? [key, scope] : key);
+}
+
 // --- Student ----------------------------------------------------------------
 
 export function useMyAttendance() {
-  return useQuery({ queryKey: queryKeys.myAttendance, queryFn: getMyAttendance });
+  return useQuery({
+    queryKey: queryKeys.myAttendance,
+    queryFn: () => cachedRead(readKey(queryKeys.myAttendance), getMyAttendance),
+  });
 }
+
+export function useMyCalendar(from: string, to: string) {
+  return useQuery({
+    queryKey: queryKeys.myCalendar(from, to),
+    queryFn: () => cachedRead(readKey(queryKeys.myCalendar(from, to)), () => getMyCalendar(from, to)),
+  });
+}
+
+export type { CalendarSession };
 
 export interface HistoryRecord {
   id: string;
@@ -76,7 +124,7 @@ export interface HistorySession {
 export function useMyHistory(profileId?: string | null) {
   return useQuery({
     queryKey: queryKeys.myHistory,
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey(queryKeys.myHistory, profileId ?? 'self'), async () => {
       let query = supabase
         .from('class_sessions')
         .select(
@@ -89,7 +137,7 @@ export function useMyHistory(profileId?: string | null) {
       const { data, error } = await query;
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as unknown as HistorySession[];
-    },
+    }),
   });
 }
 
@@ -117,7 +165,7 @@ export function useMyDisputes(enabled: boolean, studentId?: string | null) {
   return useQuery({
     queryKey: queryKeys.disputes('mine'),
     enabled,
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey(queryKeys.disputes('mine'), studentId ?? 'self'), async () => {
       let query = supabase
         .from('disputes')
         .select(
@@ -129,7 +177,7 @@ export function useMyDisputes(enabled: boolean, studentId?: string | null) {
       const { data, error } = await query;
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as unknown as StudentDisputeRow[];
-    },
+    }),
   });
 }
 
@@ -139,7 +187,7 @@ export function useNotifications(enabled = true) {
   return useQuery({
     queryKey: queryKeys.notifications,
     enabled,
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey(queryKeys.notifications), async () => {
       const { data, error } = await supabase
         .from('notifications')
         .select('*')
@@ -147,7 +195,7 @@ export function useNotifications(enabled = true) {
         .limit(100);
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as Notification[];
-    },
+    }),
   });
 }
 
@@ -186,11 +234,11 @@ export function useSection(sectionId: string | null | undefined) {
   return useQuery({
     queryKey: queryKeys.section(sectionId),
     enabled: Boolean(sectionId),
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey(queryKeys.section(sectionId)), async () => {
       const { data, error } = await supabase.from('sections').select('*').eq('id', sectionId as string).maybeSingle();
       if (error) throw new ApiError(error.message, error.code);
       return data as Section | null;
-    },
+    }),
   });
 }
 
@@ -198,7 +246,7 @@ export function useSectionRoster(sectionId: string | null | undefined, enabled =
   return useQuery({
     queryKey: [...queryKeys.profiles(sectionId), includeReps ? 'with-reps' : 'students'],
     enabled: enabled && Boolean(sectionId),
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey([...queryKeys.profiles(sectionId), includeReps ? 'with-reps' : 'students']), async () => {
       // CR/LR accounts are students too, so marking rosters include them. Admin
       // lists keep students only (representatives have their own management UI).
       const roles = includeReps ? ['student', 'cr', 'lr'] : ['student'];
@@ -210,7 +258,7 @@ export function useSectionRoster(sectionId: string | null | undefined, enabled =
         .order('reg_no');
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as Profile[];
-    },
+    }),
   });
 }
 
@@ -222,7 +270,7 @@ export function useSectionReps(sectionId: string | null | undefined, enabled = t
   return useQuery({
     queryKey: queryKeys.reps(sectionId),
     enabled: enabled && Boolean(sectionId),
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey(queryKeys.reps(sectionId)), async () => {
       const { data, error } = await supabase.from('section_reps').select('*').eq('section_id', sectionId as string);
       if (error) throw new ApiError(error.message, error.code);
       const reps = (data ?? []) as SectionRep[];
@@ -234,7 +282,7 @@ export function useSectionReps(sectionId: string | null | undefined, enabled = t
       if (profileError) throw new ApiError(profileError.message, profileError.code);
       const map = new Map((profiles ?? []).map((p) => [(p as Profile).id, p as Pick<Profile, 'id' | 'reg_no' | 'full_name' | 'contact_email' | 'must_change_password'>]));
       return reps.map((rep) => ({ ...rep, profile: map.get(rep.profile_id) ?? null })) as RepWithProfile[];
-    },
+    }),
   });
 }
 
@@ -242,13 +290,13 @@ export function useSectionSubjects(sectionId: string | null | undefined, activeO
   return useQuery({
     queryKey: [...queryKeys.subjects(sectionId), activeOnly] as const,
     enabled: Boolean(sectionId),
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey([...queryKeys.subjects(sectionId), activeOnly]), async () => {
       let query = supabase.from('subjects').select('*').eq('section_id', sectionId as string).order('code');
       if (activeOnly) query = query.eq('is_active', true);
       const { data, error } = await query;
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as Subject[];
-    },
+    }),
   });
 }
 
@@ -256,7 +304,7 @@ export function useTimetable(sectionId: string | null | undefined) {
   return useQuery({
     queryKey: queryKeys.timetable(sectionId),
     enabled: Boolean(sectionId),
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey(queryKeys.timetable(sectionId)), async () => {
       const { data, error } = await supabase
         .from('timetable_slots')
         .select('*')
@@ -265,7 +313,7 @@ export function useTimetable(sectionId: string | null | undefined) {
         .order('period_no');
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as TimetableSlot[];
-    },
+    }),
   });
 }
 
@@ -273,7 +321,7 @@ export function useSectionNotices(sectionId: string | null | undefined, enabled 
   return useQuery({
     queryKey: queryKeys.notices(sectionId),
     enabled: enabled && Boolean(sectionId),
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey(queryKeys.notices(sectionId)), async () => {
       const { data, error } = await supabase
         .from('section_notices')
         .select('*')
@@ -282,7 +330,7 @@ export function useSectionNotices(sectionId: string | null | undefined, enabled 
         .limit(30);
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as SectionNotice[];
-    },
+    }),
   });
 }
 
@@ -299,11 +347,11 @@ export function useHolidays() {
     queryKey: queryKeys.holidays,
     refetchInterval: false,
     staleTime: STATIC_QUERY_STALE_TIME_MS,
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey(queryKeys.holidays), async () => {
       const { data, error } = await supabase.from('holidays').select('id, section_id, date, title').order('date');
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as { id: string; section_id: string | null; date: string; title: string }[];
-    },
+    }),
   });
 }
 
@@ -311,7 +359,7 @@ export function useSectionSessions(sectionId: string | null | undefined, from: s
   return useQuery({
     queryKey: queryKeys.sessions(sectionId, from, to),
     enabled: Boolean(sectionId),
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey(queryKeys.sessions(sectionId, from, to)), async () => {
       const { data, error } = await supabase
         .from('class_sessions')
         .select('*')
@@ -322,7 +370,7 @@ export function useSectionSessions(sectionId: string | null | undefined, from: s
         .order('period_no', { ascending: false });
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as ClassSession[];
-    },
+    }),
   });
 }
 
@@ -340,7 +388,7 @@ export function useSectionRecords(sectionId: string | null | undefined, from: st
   return useQuery({
     queryKey: queryKeys.records(sectionId, from, to),
     enabled: Boolean(sectionId),
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey(queryKeys.records(sectionId, from, to)), async () => {
       const { data, error } = await supabase
         .from('attendance_records')
         .select('id, session_id, student_id, status, updated_at, marked_by, class_sessions!inner(id, date, period_no, status, section_id, subject_id)')
@@ -349,7 +397,7 @@ export function useSectionRecords(sectionId: string | null | undefined, from: st
         .lte('class_sessions.date', to);
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as unknown as RecordWithSession[];
-    },
+    }),
   });
 }
 
@@ -359,7 +407,7 @@ export function useSectionOverview(sectionId: string | null | undefined, enabled
   return useQuery({
     queryKey: queryKeys.overview(sectionId),
     enabled: enabled && Boolean(sectionId),
-    queryFn: () => getSectionOverview(sectionId as string),
+    queryFn: () => cachedRead(readKey(queryKeys.overview(sectionId)), () => getSectionOverview(sectionId as string)),
   });
 }
 
@@ -398,7 +446,7 @@ export function useRepDisputes(enabled = true) {
   return useQuery({
     queryKey: queryKeys.disputes('section'),
     enabled,
-    queryFn: async () => {
+    queryFn: () => cachedRead(readKey(queryKeys.disputes('section')), async () => {
       const { data, error } = await supabase
         .from('disputes')
         .select(
@@ -408,7 +456,7 @@ export function useRepDisputes(enabled = true) {
         .limit(100);
       if (error) throw new ApiError(error.message, error.code);
       return (data ?? []) as unknown as RepDisputeRow[];
-    },
+    }),
   });
 }
 

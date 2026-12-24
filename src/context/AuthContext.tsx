@@ -28,6 +28,8 @@ import { disablePush, syncPushSubscription } from '../lib/push';
 import { sendDeviceSignal } from '../lib/device';
 import { clearStoredQuickLogin, enrollQuickLogin, quickSignIn, readStoredQuickLogin, revokeQuickLogin } from '../lib/quickLogin';
 import { markSessionReplaced, sessionIdFromSession } from '../lib/sessionGuard';
+import { clearOtherReadCacheUsers, clearReadCacheForUser, clearReadCaches } from '../lib/offline';
+import { setReadCacheUser } from '../hooks/queries';
 import {
   STUDENT_SESSION_MS,
   clearAllSessionDeadlines,
@@ -133,6 +135,8 @@ function writeCachedSettings(settings: AppSettings): void {
 }
 
 function clearAuthCaches(): void {
+  void clearReadCaches();
+  setReadCacheUser(null);
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.removeItem(PROFILE_CACHE_KEY);
@@ -241,6 +245,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const cached = readCachedProfile(userId);
             if (cached) {
               setProfileError(null);
+              setReadCacheUser(cached.role === 'admin' ? null : cached.id);
+              if (cached.role !== 'admin') void clearOtherReadCacheUsers(cached.id);
               setProfile(cached);
               return cached;
             }
@@ -259,6 +265,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfileError(null);
         const typed = data as Profile;
         writeCachedProfile(typed);
+        setReadCacheUser(typed.role === 'admin' ? null : typed.id);
+        if (typed.role !== 'admin') void clearOtherReadCacheUsers(typed.id);
         setProfile(typed);
         return typed;
       } catch (error) {
@@ -267,6 +275,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const cached = readCachedProfile(userId);
             if (cached) {
               setProfileError(null);
+              setReadCacheUser(cached.role === 'admin' ? null : cached.id);
+              if (cached.role !== 'admin') void clearOtherReadCacheUsers(cached.id);
               setProfile(cached);
               return cached;
             }
@@ -405,6 +415,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const cached = readCachedProfile(existing.user.id);
           if (cached) {
             setProfileError(null);
+            setReadCacheUser(cached.role === 'admin' ? null : cached.id);
+            if (cached.role !== 'admin') void clearOtherReadCacheUsers(cached.id);
             setProfile(cached);
             void refreshSettings();
           } else {
@@ -451,6 +463,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               // single-device claim automatically when the connection returns.
               claimedRef.current = false;
               setProfileError(null);
+              setReadCacheUser(cached.role === 'admin' ? null : cached.id);
+              if (cached.role !== 'admin') void clearOtherReadCacheUsers(cached.id);
               setProfile(cached);
               setSettingsReady(true);
               return;
@@ -873,7 +887,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     const uid = activeUserRef.current;
-    if (uid) clearSessionDeadline(uid);
+    if (uid) {
+      clearSessionDeadline(uid);
+      await clearReadCacheForUser(uid).catch(() => undefined);
+    }
     setSessionDeadline(null);
     let sessionId: string | null;
     try {

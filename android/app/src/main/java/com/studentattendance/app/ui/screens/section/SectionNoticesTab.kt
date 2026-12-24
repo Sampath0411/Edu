@@ -43,7 +43,7 @@ import com.studentattendance.app.ui.components.Field
 import com.studentattendance.app.ui.components.LoadingCards
 import com.studentattendance.app.ui.components.Notice
 import com.studentattendance.app.ui.components.SectionTitle
-import com.studentattendance.app.ui.components.useAsync
+import com.studentattendance.app.ui.components.useCachedAsync
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.MonoFont
@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 internal fun SectionNoticesTab(vm: AppViewModel, state: AppUiState, sectionId: String, profile: Profile) {
     val c = AppTheme.colors
     val scope = rememberCoroutineScope()
-    val noticesHandle = useAsync("section-notices", sectionId, state.dataVersion) {
+    val noticesHandle = useCachedAsync(vm, "notices:$sectionId", sectionId, state.dataVersion) {
         vm.api.fetchSectionNotices(sectionId)
     }
     val notices = noticesHandle.dataOrNull ?: emptyList()

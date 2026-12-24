@@ -27,6 +27,8 @@ data class AppUiState(
     val passwordChangeBusy: Boolean = false,
     val passwordChangeError: String? = null,
     val passwordSyncPending: Boolean = false,
+    val cacheUsing: Boolean = false,
+    val cacheSavedAt: Long? = null,
 ) {
     val signedIn: Boolean get() = profile != null
     val isStudent: Boolean get() = profile?.isStudent == true

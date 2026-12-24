@@ -3,6 +3,7 @@
 
 import { HttpError, fail, json, methodNotAllowed, preflight, readJson } from '../_shared/http.ts';
 import { requireAdmin, serviceClient, syntheticEmail } from '../_shared/auth.ts';
+import { logAdminAction } from '../_shared/adminLog.ts';
 import {
   generateTempPassword,
   normalizeEmail,
@@ -126,6 +127,19 @@ Deno.serve(async (req) => {
     await db
       .auth.admin.updateUserById(admin.id, { user_metadata: { last_import_at: new Date().toISOString() } })
       .catch(() => undefined);
+
+    await logAdminAction(
+      db,
+      admin,
+      'students.import',
+      `Imported ${created.length} of ${prepared.length} student${prepared.length === 1 ? '' : 's'} into ${section.name}`,
+      {
+        targetType: 'section',
+        targetId: section.id,
+        sectionId: section.id,
+        details: { created: created.length, failed: failed.length, reg_nos: created.map((row) => row.reg_no) },
+      },
+    );
 
     return json(req, {
       section: { id: section.id, name: section.name },

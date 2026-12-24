@@ -1,3 +1,11 @@
+## What's new in 1.3.0
+
+- **Offline read cache** - students and CR/LR representatives can open their attendance, timetable, notices, calendar and section screens without a connection. The app shows the last saved data with an "Offline — showing data saved" banner, clears cached data on sign-out or account switch, and keeps admin tools and reports online-only.
+- **Calendar view** - students get a List / Calendar toggle in Attendance (and `/calendar` opens calendar mode), representatives get a Calendar tab in My Section, and admins get a Calendar tab for the selected section with monthly grid navigation, holidays, timetable slots, held/cancelled sessions, marks and day details.
+- **Holiday management** - admins can add, edit, delete and bulk-import holidays from CSV with validation, duplicate updates and an import summary.
+- **Bulk admin actions** - move selected students to another section with an effective date, reset passwords for selected students with a one-time temporary credential list, assign one selected student as CR or LR (replacing the current holder after confirmation), and remove the representative role from selected reps.
+- **Admin audit log and delivery history** - a unified audit log viewer with filters and CSV export, plus notification delivery history with retry for failed or skipped deliveries.
+
 ## What's new in 1.2.10
 
 - **Startup animation fix on Android 10 and below** - the system splash screen is no longer held over the app while boot loading finishes, so the "Student Attendance" startup animation now plays on every cold start instead of being hidden behind the splash.

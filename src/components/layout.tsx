@@ -31,9 +31,10 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeProvider';
 import { useNotifications } from '../hooks/queries';
-import { flushPendingMarks } from '../lib/offline';
+import { flushPendingMarks, getCacheStatus, subscribeCacheStatus } from '../lib/offline';
 import { invalidateAttendanceQueries, SYNC_POLL_INTERVAL_MS } from '../lib/sync';
 import { formatSessionRemaining } from '../lib/sessionTimer';
+import { formatTimestamp } from '../lib/dates';
 import { Logo, cx, IconButton } from './ui';
 import { useToast } from './overlays';
 import type { Role } from '../types';
@@ -312,10 +313,11 @@ function SidebarIdentity() {
 }
 
 export function AppShell() {
-  const { profile, refreshProfile, refreshSettings } = useAuth();
+  const { profile, settings, refreshProfile, refreshSettings } = useAuth();
   const location = useLocation();
   const queryClient = useQueryClient();
   const online = useOfflineSync();
+  const cacheStatus = useSyncExternalStore(subscribeCacheStatus, getCacheStatus, getCacheStatus);
   const items = profile ? navFor(profile.role) : [];
   const [scrolled, setScrolled] = useState(false);
 
@@ -473,10 +475,12 @@ export function AppShell() {
           </div>
         </header>
 
-        {!online ? (
+        {!online || cacheStatus.usingCache ? (
           <div role="status" className="mx-auto flex w-full max-w-5xl items-center gap-2 px-4 pt-3 text-sm font-medium text-warning lg:px-8">
             <WifiOff aria-hidden className="size-4" />
-            You're offline. Saved attendance will sync when you're back online.
+            {cacheStatus.usingCache && cacheStatus.savedAt
+              ? `Offline \u2014 showing data saved ${formatTimestamp(new Date(cacheStatus.savedAt).toISOString(), settings.timezone)}`
+              : "You're offline. Saved attendance will sync when you're back online."}
           </div>
         ) : null}
 

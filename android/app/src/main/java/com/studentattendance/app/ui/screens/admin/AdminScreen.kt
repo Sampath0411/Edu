@@ -199,7 +199,10 @@ fun AdminScreen(vm: AppViewModel, state: AppUiState) {
                         SegmentOption("students", "Students"),
                         SegmentOption("import", "Import"),
                         SegmentOption("reps", "Reps"),
+                        SegmentOption("calendar", "Calendar"),
                         SegmentOption("notices", "Notices"),
+                        SegmentOption("audit", "Audit log"),
+                        SegmentOption("deliveries", "Deliveries"),
                         SegmentOption("rules", "Rules"),
                     ),
                 )
@@ -210,7 +213,10 @@ fun AdminScreen(vm: AppViewModel, state: AppUiState) {
                     when (tab) {
                         "import" -> AdminImportTab(vm, state, activeSection, context, ::handleIssued)
                         "reps" -> AdminRepsTab(vm, state, activeSection, ::handleIssued)
+                        "calendar" -> AdminCalendarTab(vm, state, activeSection, sections)
                         "notices" -> AdminNoticesTab(vm, state, activeSection, sections)
+                        "audit" -> AdminAuditTab(vm, state, sections)
+                        "deliveries" -> AdminDeliveriesTab(vm, state)
                         "rules" -> AdminRulesTab(vm, state)
                         else -> AdminStudentsTab(vm, state, activeSection, sections, ::handleIssued)
                     }

@@ -378,3 +378,149 @@ export interface ImportResult {
 }
 
 export type { AttendanceStatus, RiskState, SessionStatus };
+
+// --- Calendar, audit, delivery and bulk admin payloads ---------------------
+
+export interface CalendarSession {
+  id: string;
+  date: string;
+  period_no: number;
+  start_time: string | null;
+  end_time: string | null;
+  room: string | null;
+  status: 'held' | 'cancelled' | 'holiday';
+  is_substitute: boolean;
+  subject_id: string;
+  section_id: string;
+  subject_name: string | null;
+  subject_code: string | null;
+  attendance_status: AttendanceStatus | null;
+  record_id: string | null;
+}
+
+export interface HolidayUpsertInput {
+  holidayId?: string | null;
+  sectionId?: string | null;
+  date: string;
+  title: string;
+}
+
+export interface HolidayUpsertResult {
+  id: string;
+  section_id: string | null;
+  date: string;
+  title: string;
+  created: boolean;
+}
+
+export interface HolidayImportRow {
+  date: string;
+  title: string;
+  section_id?: string | null;
+}
+
+export interface HolidayImportResult {
+  imported: number;
+  updated: number;
+  skipped: number;
+  errors: { row: number; date: string; title: string; error: string }[];
+}
+
+export interface HolidayDeleteResult {
+  deleted: number;
+  holidays: Holiday[];
+}
+
+export interface BulkMoveResult {
+  moved: RepMoveStudentResult[];
+  failed: { student_id: string; reg_no: string; full_name: string; error: string }[];
+  target_section: { id: string; name: string };
+  effective_on: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  source_id: number;
+  kind: 'attendance' | 'session' | 'admin';
+  occurred_at: string;
+  actor_id: string | null;
+  actor_reg_no: string | null;
+  actor_name: string | null;
+  section_id: string | null;
+  section_name: string | null;
+  student_id: string | null;
+  student_reg_no: string | null;
+  student_name: string | null;
+  subject_name: string | null;
+  subject_code: string | null;
+  session_date: string | null;
+  period_no: number | null;
+  old_status: string | null;
+  new_status: string | null;
+  reason: string | null;
+  details: Record<string, unknown>;
+}
+
+export interface AuditLogResult {
+  total: number;
+  rows: AuditLogEntry[];
+  limit: number;
+  offset: number;
+}
+
+export type DeliveryStatus = 'pending' | 'sent' | 'failed' | 'skipped';
+export type DeliveryChannel = 'push' | 'email';
+
+export interface NotificationDelivery {
+  id: number;
+  notification_id: string;
+  channel: DeliveryChannel;
+  status: DeliveryStatus;
+  attempted_at: string;
+  error: string | null;
+  attempts: number;
+  locked_until: string | null;
+  notification_type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  notification_created_at: string;
+  profile_id: string;
+  reg_no: string;
+  full_name: string;
+  contact_email: string | null;
+  section_name: string | null;
+}
+
+export interface NotificationDeliveryResult {
+  total: number;
+  rows: NotificationDelivery[];
+  counts: Record<DeliveryStatus, number>;
+  limit: number;
+  offset: number;
+}
+
+export interface DeliveryRetryResult {
+  retried: number;
+  skipped: number;
+  retried_ids: number[];
+}
+
+export interface BulkResetRow {
+  profile_id: string;
+  reg_no?: string;
+  full_name?: string;
+  temp_password?: string;
+  error?: string;
+}
+
+export interface BulkResetResult {
+  results: BulkResetRow[];
+  reset: number;
+  failed: number;
+}
+
+export interface RepBulkRemoveResult {
+  removed: { profile_id: string; reg_no: string; full_name: string }[];
+  failed: { profile_id: string; reg_no?: string; full_name?: string; error: string }[];
+}

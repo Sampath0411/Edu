@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.studentattendance.app.data.AuditLogEntry
 import com.studentattendance.app.data.SectionReport
 import com.studentattendance.app.data.TempCredentials
 import com.studentattendance.app.util.RiskState
@@ -141,6 +142,37 @@ fun exportCredentialsCsv(context: Context, rows: List<TempCredentials>, filename
     }
     val csv = "\uFEFF" + (listOf("Register number,Full name,Temporary password,Sign-in email") + escaped).joinToString("\r\n") + "\r\n"
     val file = File(credentialsDir(context), "${safeFilename(filenameBase).ifEmpty { "credentials" }}.csv")
+    file.writeText(csv, Charsets.UTF_8)
+    return file
+}
+
+fun exportAuditLogCsv(context: Context, rows: List<AuditLogEntry>, filenameBase: String): File {
+    val header = listOf(
+        "Time", "Kind", "Actor reg no", "Actor", "Section", "Student reg no", "Student",
+        "Subject", "Session date", "Period", "Old", "New", "Reason", "Details",
+    )
+    val lines = mutableListOf(header.joinToString(",") { csvEscape(it) })
+    rows.forEach { row ->
+        val cells = listOf(
+            row.occurredAt,
+            row.kind,
+            row.actorRegNo ?: "",
+            row.actorName ?: "",
+            row.sectionName ?: "",
+            row.studentRegNo ?: "",
+            row.studentName ?: "",
+            row.subjectName ?: "",
+            row.sessionDate ?: "",
+            row.periodNo?.toString() ?: "",
+            row.oldStatus ?: "",
+            row.newStatus ?: "",
+            row.reason ?: "",
+            row.details?.toString() ?: "{}",
+        )
+        lines.add(cells.joinToString(",") { csvEscape(it) })
+    }
+    val csv = "\uFEFF" + lines.joinToString("\r\n") + "\r\n"
+    val file = File(exportsDir(context), "${safeFilename(filenameBase).ifEmpty { "audit-log" }}.csv")
     file.writeText(csv, Charsets.UTF_8)
     return file
 }

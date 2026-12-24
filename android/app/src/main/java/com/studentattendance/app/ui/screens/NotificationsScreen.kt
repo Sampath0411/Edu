@@ -57,7 +57,7 @@ import com.studentattendance.app.ui.components.Notice
 import com.studentattendance.app.ui.components.PageHeading
 import com.studentattendance.app.ui.components.SegmentOption
 import com.studentattendance.app.ui.components.SegmentedControl
-import com.studentattendance.app.ui.components.useAsync
+import com.studentattendance.app.ui.components.useCachedAsync
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.MonoFont
@@ -102,7 +102,7 @@ fun NotificationsScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Uni
     var markedFeedback by remember { mutableStateOf(false) }
     var markError by remember { mutableStateOf<String?>(null) }
 
-    val handle = useAsync("notifications", state.profile?.id, state.dataVersion) { vm.api.fetchNotifications() }
+    val handle = useCachedAsync(vm, "notifications", state.profile?.id, state.dataVersion) { vm.api.fetchNotifications() }
     val notifications = handle.dataOrNull ?: emptyList()
     val unreadCount = notifications.count { it.readAt == null }
     val visible = if (filter == "unread") notifications.filter { it.readAt == null } else notifications

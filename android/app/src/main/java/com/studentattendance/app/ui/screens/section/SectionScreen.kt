@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.runtime.Composable
@@ -22,7 +23,7 @@ import com.studentattendance.app.ui.components.Notice
 import com.studentattendance.app.ui.components.PageHeading
 import com.studentattendance.app.ui.components.SegmentedControl
 import com.studentattendance.app.ui.components.SegmentOption
-import com.studentattendance.app.ui.components.useAsync
+import com.studentattendance.app.ui.components.useCachedAsync
 
 @Composable
 fun SectionScreen(vm: AppViewModel, state: AppUiState) {
@@ -42,7 +43,7 @@ fun SectionScreen(vm: AppViewModel, state: AppUiState) {
         return
     }
 
-    val sectionHandle = useAsync("section-meta", sectionId, state.dataVersion) {
+    val sectionHandle = useCachedAsync(vm, "section:$sectionId", sectionId, state.dataVersion) {
         vm.api.fetchSection(sectionId)
     }
     val section = sectionHandle.dataOrNull
@@ -64,6 +65,7 @@ fun SectionScreen(vm: AppViewModel, state: AppUiState) {
             onChange = { tab = it },
             options = listOf(
                 SegmentOption("overview", "Overview", Icons.Outlined.Person),
+                SegmentOption("calendar", "Calendar", Icons.Outlined.CalendarToday),
                 SegmentOption("timetable", "Timetable", Icons.Outlined.CalendarMonth),
                 SegmentOption("notices", "Notices", Icons.Outlined.Campaign),
             ),
@@ -71,6 +73,7 @@ fun SectionScreen(vm: AppViewModel, state: AppUiState) {
         Spacer(Modifier.height(24.dp))
 
         when (tab) {
+            "calendar" -> SectionCalendarTab(vm, state, sectionId)
             "timetable" -> SectionTimetableTab(vm, state, sectionId)
             "notices" -> SectionNoticesTab(vm, state, sectionId, profile)
             else -> SectionOverviewTab(vm, state, sectionId)

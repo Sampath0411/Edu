@@ -7,6 +7,7 @@ import android.os.Build
 import com.studentattendance.app.data.AppDatabase
 import com.studentattendance.app.data.AttendanceApi
 import com.studentattendance.app.data.OfflineQueue
+import com.studentattendance.app.data.ReadCache
 import com.studentattendance.app.data.SessionStore
 import com.studentattendance.app.data.SupabaseService
 import com.studentattendance.app.notifications.BackgroundScheduler
@@ -18,6 +19,7 @@ class AppContainer(context: android.content.Context) {
     val attendanceApi = AttendanceApi(service)
     val database = AppDatabase.get(context)
     val offlineQueue = OfflineQueue(database.pendingMarkDao(), service, service.json)
+    val readCache = ReadCache(database.readCacheDao(), service.json)
 }
 
 class StudentAttendanceApp : Application() {

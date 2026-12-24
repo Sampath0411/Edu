@@ -119,10 +119,12 @@ import com.studentattendance.app.ui.theme.MonoFont
 import com.studentattendance.app.ui.theme.appBackground
 import com.studentattendance.app.update.UpdateBannerHost
 import com.studentattendance.app.util.formatSessionRemaining
+import com.studentattendance.app.util.formatTimestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 
 data class NavItem(val route: String, val label: String, val shortLabel: String, val icon: ImageVector)
 
@@ -286,6 +288,7 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
     val home = homeRouteFor(role)
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: home
+    var calendarRequest by remember { mutableIntStateOf(0) }
 
     // Instant refresh when switching tabs (on top of the 15s foreground poll).
     LaunchedEffect(currentRoute) {
@@ -340,6 +343,9 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
         val link = state.pendingNotificationLink ?: return@LaunchedEffect
         val roleValue = state.profile?.role
         val target = resolveNativeRoute(link, roleValue) ?: "notifications"
+        if (target == "attendance" && link.trim().substringBefore('?').substringBefore('#') == "/calendar") {
+            calendarRequest++
+        }
         if (target != currentRoute) {
             nav.navigate(target) {
                 popUpTo(home)
@@ -391,7 +397,11 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
                 Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = c.warning, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "You're offline. Saved attendance will sync when you're back online.",
+                    if (state.cacheUsing && state.cacheSavedAt != null) {
+                        "Offline — showing data saved ${formatTimestamp(Instant.ofEpochMilli(state.cacheSavedAt).toString(), state.settings.timezone)}"
+                    } else {
+                        "You're offline. Saved attendance will sync when you're back online."
+                    },
                     fontFamily = BodyFont,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -425,7 +435,7 @@ private fun SignedInShell(vm: AppViewModel, state: AppUiState) {
             ) {
                 NavHost(navController = nav, startDestination = home) {
                     composable("home") { StudentHomeScreen(vm, state, go) }
-                    composable("attendance") { StudentAttendanceScreen(vm, state) }
+                    composable("attendance") { StudentAttendanceScreen(vm, state, calendarRequest) }
                     composable("timetable") { StudentTimetableScreen(vm, state) }
                     composable("notifications") { NotificationsScreen(vm, state, go) }
                     composable("settings") { SettingsScreen(vm, state) }

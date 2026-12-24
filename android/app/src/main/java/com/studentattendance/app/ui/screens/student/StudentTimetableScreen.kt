@@ -50,7 +50,7 @@ import com.studentattendance.app.ui.components.ErrorState
 import com.studentattendance.app.ui.components.LoadingCards
 import com.studentattendance.app.ui.components.PageHeading
 import com.studentattendance.app.ui.components.SectionTitle
-import com.studentattendance.app.ui.components.useAsync
+import com.studentattendance.app.ui.components.useCachedAsyncOr
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
@@ -78,20 +78,14 @@ fun StudentTimetableScreen(vm: AppViewModel, state: AppUiState) {
     val todayDow = isoDayOfWeek(today)
     var selectedDay by remember { mutableIntStateOf(todayDow) }
 
-    val timetableHandle = useAsync("timetable", sectionId, state.dataVersion) {
+    val timetableHandle = useCachedAsyncOr(vm, "timetable:$sectionId", emptyList(), sectionId, state.dataVersion) {
         if (sectionId == null) emptyList() else vm.api.fetchTimetable(sectionId)
     }
-    val subjectsHandle = useAsync("timetable-subjects", sectionId, state.dataVersion) {
+    val subjectsHandle = useCachedAsyncOr(vm, "subjects:$sectionId:false", emptyList(), sectionId, state.dataVersion) {
         if (sectionId == null) emptyList() else vm.api.fetchSubjects(sectionId, false)
     }
-    val holidaysHandle = useAsync("timetable-holidays", state.dataVersion) {
-        try {
-            vm.api.fetchHolidays()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            emptyList()
-        }
+    val holidaysHandle = useCachedAsyncOr(vm, "holidays", emptyList(), state.dataVersion) {
+        vm.api.fetchHolidays()
     }
 
     ScreenColumn {

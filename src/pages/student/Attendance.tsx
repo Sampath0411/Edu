@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
   CalendarClock,
+  CalendarDays,
   Clock,
+  List,
   History,
   MapPin,
   MessageSquareWarning,
@@ -21,13 +24,25 @@ import {
   Notice,
   RiskPill,
   SectionTitle,
+  SegmentedControl,
   SkeletonCard,
   Textarea,
   cx,
   riskTextClass,
 } from '../../components/ui';
 import { Modal, useToast } from '../../components/overlays';
-import { queryKeys, useMyAttendance, useMyDisputes, useMyHistory, type HistorySession } from '../../hooks/queries';
+import {
+  queryKeys,
+  useHolidays,
+  useMyAttendance,
+  useMyCalendar,
+  useMyDisputes,
+  useMyHistory,
+  useSectionSubjects,
+  useTimetable,
+  type HistorySession,
+} from '../../hooks/queries';
+import { MonthCalendar, monthBounds, type CalendarSessionItem } from '../../components/Calendar';
 import { submitDispute, errorMessage } from '../../lib/api';
 import {
   attendancePercentRounded,
@@ -37,7 +52,7 @@ import {
   summarise,
   type AttendanceStatus,
 } from '../../lib/attendance';
-import { formatDate, formatTimeRange, formatTimestamp } from '../../lib/dates';
+import { formatDate, formatTimeRange, formatTimestamp, todayIn } from '../../lib/dates';
 
 function StatusPill({ status, mutedText }: { status: AttendanceStatus; mutedText?: string }) {
   return (
@@ -70,6 +85,17 @@ export default function StudentAttendancePage() {
   const attendanceQuery = useMyAttendance();
   const historyQuery = useMyHistory(profile?.id);
   const disputesQuery = useMyDisputes(true, profile?.id);
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialCalendar = location.pathname === '/calendar' || searchParams.get('view') === 'calendar';
+  const [mode, setMode] = useState<'list' | 'calendar'>(initialCalendar ? 'calendar' : 'list');
+  const today = todayIn(settings.timezone);
+  const [calendarMonth, setCalendarMonth] = useState(() => today.slice(0, 7));
+  const calendarBounds = useMemo(() => monthBounds(calendarMonth), [calendarMonth]);
+  const calendarQuery = useMyCalendar(calendarBounds.from, calendarBounds.to);
+  const holidaysQuery = useHolidays();
+  const timetableQuery = useTimetable(profile?.section_id ?? null);
+  const subjectsQuery = useSectionSubjects(profile?.section_id ?? null, false);
   const [visibleCount, setVisibleCount] = useState(40);
   const [disputeTarget, setDisputeTarget] = useState<{ recordId: string; label: string } | null>(null);
   const [disputeMessage, setDisputeMessage] = useState('');
@@ -139,7 +165,33 @@ export default function StudentAttendancePage() {
         }
       />
 
-      {loading ? (
+      <div className="mb-4">
+        <SegmentedControl
+          label="Attendance view"
+          value={mode}
+          onChange={(next) => {
+            setMode(next);
+            setSearchParams(next === 'calendar' ? { view: 'calendar' } : {}, { replace: true });
+          }}
+          options={[
+            { value: 'list', label: 'List', icon: List },
+            { value: 'calendar', label: 'Calendar', icon: CalendarDays },
+          ]}
+        />
+      </div>
+
+      {mode === 'calendar' ? (
+        <MonthCalendar
+          month={calendarMonth}
+          onMonthChange={setCalendarMonth}
+          today={today}
+          sessions={(calendarQuery.data ?? []) as CalendarSessionItem[]}
+          timetable={timetableQuery.data ?? []}
+          subjects={subjectsQuery.data ?? []}
+          holidays={(holidaysQuery.data ?? []).filter((h) => h.section_id === null || h.section_id === profile?.section_id)}
+          loading={calendarQuery.isLoading}
+        />
+      ) : loading ? (
         <div className="space-y-4">
           <SkeletonCard lines={2} />
           <SkeletonCard lines={4} />

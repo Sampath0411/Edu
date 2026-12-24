@@ -50,7 +50,7 @@ import com.studentattendance.app.ui.components.ErrorState
 import com.studentattendance.app.ui.components.LoadingCards
 import com.studentattendance.app.ui.components.Notice
 import com.studentattendance.app.ui.components.SectionTitle
-import com.studentattendance.app.ui.components.useAsync
+import com.studentattendance.app.ui.components.useCachedAsync
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
@@ -69,10 +69,10 @@ internal fun SectionTimetableTab(vm: AppViewModel, state: AppUiState, sectionId:
     val c = AppTheme.colors
     val scope = rememberCoroutineScope()
 
-    val subjectsHandle = useAsync("rep-subjects", sectionId, state.dataVersion) {
+    val subjectsHandle = useCachedAsync(vm, "subjects:$sectionId:false", sectionId, state.dataVersion) {
         vm.api.fetchSubjects(sectionId, false)
     }
-    val timetableHandle = useAsync("rep-timetable", sectionId, state.dataVersion) {
+    val timetableHandle = useCachedAsync(vm, "timetable:$sectionId", sectionId, state.dataVersion) {
         vm.api.fetchTimetable(sectionId)
     }
 

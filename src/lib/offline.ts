@@ -17,11 +17,24 @@ export interface PendingMark {
   lastError?: string | null;
 }
 
+export interface CachedReadEntry {
+  key: string;
+  userId: string;
+  cacheKey: string;
+  data: unknown;
+  savedAt: number;
+}
+
 interface QueueDB extends DBSchema {
   'pending-marks': {
     key: number;
     value: PendingMark;
     indexes: { 'by-created': number };
+  };
+  'read-cache': {
+    key: string;
+    value: CachedReadEntry;
+    indexes: { 'by-user': string };
   };
 }
 
@@ -31,11 +44,15 @@ let dbPromise: Promise<IDBPDatabase<QueueDB>> | null = null;
 
 function getDb(): Promise<IDBPDatabase<QueueDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<QueueDB>(DB_NAME, 1, {
+    dbPromise = openDB<QueueDB>(DB_NAME, 2, {
       upgrade(db) {
         if (!db.objectStoreNames.contains('pending-marks')) {
           const store = db.createObjectStore('pending-marks', { keyPath: 'id', autoIncrement: true });
           store.createIndex('by-created', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('read-cache')) {
+          const cache = db.createObjectStore('read-cache', { keyPath: 'key' });
+          cache.createIndex('by-user', 'userId');
         }
       },
     }).catch((error) => {
@@ -115,6 +132,127 @@ export async function pendingMarkCount(): Promise<number> {
   } catch {
     return 0;
   }
+}
+
+function cacheEntryKey(userId: string, cacheKey: string): string {
+  return `${userId}:${cacheKey}`;
+}
+
+export async function putCachedRead(userId: string, cacheKey: string, data: unknown): Promise<void> {
+  if (!userId) return;
+  try {
+    const db = await getDb();
+    const savedAt = Date.now();
+    await db.put('read-cache', {
+      key: cacheEntryKey(userId, cacheKey),
+      userId,
+      cacheKey,
+      data,
+      savedAt,
+    });
+    cacheStatus = { ...cacheStatus, lastSavedAt: savedAt };
+    notifyCacheStatus();
+  } catch {
+    // Cache failures must never break live reads.
+  }
+}
+
+export async function getCachedRead(userId: string, cacheKey: string): Promise<CachedReadEntry | null> {
+  if (!userId) return null;
+  try {
+    const db = await getDb();
+    return (await db.get('read-cache', cacheEntryKey(userId, cacheKey))) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearReadCaches(): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.clear('read-cache');
+  } catch {
+    // ignore
+  }
+  cacheStatus = { usingCache: false, savedAt: null, lastSavedAt: null };
+  notifyCacheStatus();
+}
+
+export async function clearReadCacheForUser(userId: string): Promise<void> {
+  if (!userId) return;
+  try {
+    const db = await getDb();
+    const tx = db.transaction('read-cache', 'readwrite');
+    const index = tx.store.index('by-user');
+    let cursor = await index.openCursor(userId);
+    while (cursor) {
+      await cursor.delete();
+      cursor = await cursor.continue();
+    }
+    await tx.done;
+  } catch {
+    // ignore
+  }
+}
+
+export async function clearOtherReadCacheUsers(userId: string): Promise<void> {
+  if (!userId) return;
+  try {
+    const db = await getDb();
+    const tx = db.transaction('read-cache', 'readwrite');
+    let cursor = await tx.store.openCursor();
+    while (cursor) {
+      if (cursor.value.userId !== userId) await cursor.delete();
+      cursor = await cursor.continue();
+    }
+    await tx.done;
+  } catch {
+    // ignore
+  }
+}
+
+// --- Offline cache status (shown in the shell banner) -----------------------
+
+export interface CacheStatus {
+  usingCache: boolean;
+  savedAt: number | null;
+  lastSavedAt: number | null;
+}
+
+let cacheStatus: CacheStatus = { usingCache: false, savedAt: null, lastSavedAt: null };
+const cacheStatusListeners = new Set<() => void>();
+
+function notifyCacheStatus(): void {
+  for (const listener of cacheStatusListeners) listener();
+}
+
+export function subscribeCacheStatus(listener: () => void): () => void {
+  cacheStatusListeners.add(listener);
+  return () => cacheStatusListeners.delete(listener);
+}
+
+export function getCacheStatus(): CacheStatus {
+  return cacheStatus;
+}
+
+export function markCacheFallback(savedAt: number): void {
+  cacheStatus = { ...cacheStatus, usingCache: true, savedAt };
+  notifyCacheStatus();
+}
+
+export function markCacheFresh(): void {
+  if (!cacheStatus.usingCache) return;
+  cacheStatus = { ...cacheStatus, usingCache: false };
+  notifyCacheStatus();
+}
+
+export function isOfflineLikeError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  if (/failed to fetch|networkerror|network request failed|load failed|fetch failed|internet connection|timeout|timed out|offline|err_internet_disconnected/i.test(message)) {
+    return true;
+  }
+  return false;
 }
 
 export interface FlushScope {

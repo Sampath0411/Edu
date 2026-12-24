@@ -12,6 +12,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
+@kotlinx.serialization.Serializable
 data class RepWithProfile(val rep: SectionRep, val profile: RepProfile?)
 
 /** Typed wrappers around every PostgREST table query, RPC and Edge Function. */
@@ -462,6 +463,102 @@ class AttendanceApi(private val api: SupabaseService) {
             "limit" to "100",
         ),
     )
+
+    // --- Calendar, audit, deliveries and admin bulk tools ------------------
+
+    suspend fun getMyCalendar(from: String, to: String): List<CalendarSession> =
+        rpc("get_my_calendar", SupabaseService.buildJsonObject {
+            put("p_from", JsonPrimitive(from))
+            put("p_to", JsonPrimitive(to))
+        })
+
+    suspend fun adminUpsertHoliday(
+        holidayId: String?,
+        sectionId: String?,
+        date: String,
+        title: String,
+    ): HolidayUpsertResult = rpc("admin_upsert_holiday", SupabaseService.buildJsonObject {
+        put("p_holiday_id", jp(holidayId))
+        put("p_section_id", jp(sectionId))
+        put("p_date", JsonPrimitive(date))
+        put("p_title", JsonPrimitive(title))
+    })
+
+    suspend fun adminDeleteHolidays(holidayIds: List<String>): HolidayDeleteResult =
+        rpc("admin_delete_holidays", SupabaseService.buildJsonObject {
+            put("p_holiday_ids", JsonArray(holidayIds.map { JsonPrimitive(it) }))
+        })
+
+    suspend fun adminImportHolidays(rows: List<HolidayImportRow>): HolidayImportResult =
+        rpc("admin_import_holidays", SupabaseService.buildJsonObject {
+            put("p_rows", json.encodeToJsonElement(ListSerializer(HolidayImportRow.serializer()), rows))
+        })
+
+    suspend fun adminMoveStudentsBulk(
+        studentIds: List<String>,
+        sectionId: String,
+        effectiveOn: String?,
+    ): BulkMoveResult = rpc("admin_move_students_bulk", SupabaseService.buildJsonObject {
+        put("p_student_ids", JsonArray(studentIds.map { JsonPrimitive(it) }))
+        put("p_section_id", JsonPrimitive(sectionId))
+        put("p_effective_on", jp(effectiveOn))
+    })
+
+    suspend fun adminListAuditLog(
+        kind: String = "all",
+        sectionId: String? = null,
+        from: String? = null,
+        to: String? = null,
+        search: String? = null,
+        limit: Int = 50,
+        offset: Int = 0,
+    ): AuditLogResult = rpc("admin_list_audit_log", SupabaseService.buildJsonObject {
+        put("p_kind", JsonPrimitive(kind))
+        put("p_section_id", jp(sectionId))
+        put("p_from", jp(from))
+        put("p_to", jp(to))
+        put("p_search", jp(search))
+        put("p_limit", JsonPrimitive(limit))
+        put("p_offset", JsonPrimitive(offset))
+    })
+
+    suspend fun adminListNotificationDeliveries(
+        status: String? = null,
+        channel: String? = null,
+        from: String? = null,
+        to: String? = null,
+        search: String? = null,
+        limit: Int = 50,
+        offset: Int = 0,
+    ): NotificationDeliveryResult = rpc("admin_list_notification_deliveries", SupabaseService.buildJsonObject {
+        put("p_status", jp(status))
+        put("p_channel", jp(channel))
+        put("p_from", jp(from))
+        put("p_to", jp(to))
+        put("p_search", jp(search))
+        put("p_limit", JsonPrimitive(limit))
+        put("p_offset", JsonPrimitive(offset))
+    })
+
+    suspend fun adminRetryNotificationDeliveries(deliveryIds: List<Long>): DeliveryRetryResult =
+        rpc("admin_retry_notification_deliveries", SupabaseService.buildJsonObject {
+            put("p_delivery_ids", JsonArray(deliveryIds.map { JsonPrimitive(it) }))
+        })
+
+    suspend fun resetPasswordsBulk(profileIds: List<String>): BulkResetResult {
+        val payload = SupabaseService.buildJsonObject {
+            put("profile_ids", JsonArray(profileIds.map { JsonPrimitive(it) }))
+        }
+        return json.decodeFromString(api.edgeRaw("admin-reset-password", payload, null))
+    }
+
+    suspend fun adminRemoveRepsBulk(profileIds: List<String>): RepBulkRemoveResult {
+        val payload = SupabaseService.buildJsonObject {
+            put("action", JsonPrimitive("remove_bulk"))
+            put("profile_ids", JsonArray(profileIds.map { JsonPrimitive(it) }))
+        }
+        return json.decodeFromString(api.edgeRaw("admin-manage-reps", payload, null))
+    }
 }
 
 @kotlinx.serialization.Serializable

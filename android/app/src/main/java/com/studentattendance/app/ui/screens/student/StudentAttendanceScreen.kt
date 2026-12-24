@@ -14,13 +14,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Book
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.List
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,12 +53,18 @@ import com.studentattendance.app.ui.components.EmptyState
 import com.studentattendance.app.ui.components.ErrorState
 import com.studentattendance.app.ui.components.Field
 import com.studentattendance.app.ui.components.LoadingCards
+import com.studentattendance.app.ui.components.MonthCalendar
 import com.studentattendance.app.ui.components.Notice
 import com.studentattendance.app.ui.components.PageHeading
 import com.studentattendance.app.ui.components.RiskPill
 import com.studentattendance.app.ui.components.SectionTitle
+import com.studentattendance.app.ui.components.SegmentOption
+import com.studentattendance.app.ui.components.SegmentedControl
 import com.studentattendance.app.ui.components.StatusPill
-import com.studentattendance.app.ui.components.useAsync
+import com.studentattendance.app.ui.components.CalendarSessionItem
+import com.studentattendance.app.ui.components.monthBounds
+import com.studentattendance.app.ui.components.useCachedAsync
+import com.studentattendance.app.ui.components.useCachedAsyncOr
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
@@ -71,6 +80,7 @@ import com.studentattendance.app.util.formatTimeRange
 import com.studentattendance.app.util.formatTimestamp
 import com.studentattendance.app.util.riskState
 import com.studentattendance.app.util.summarise
+import com.studentattendance.app.util.todayIn
 import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------
@@ -78,13 +88,19 @@ import kotlinx.coroutines.launch
 // ---------------------------------------------------------------------------
 
 @Composable
-fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
+fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState, calendarRequest: Int = 0) {
     val c = AppTheme.colors
     val profile = state.profile
     val tz = state.settings.timezone
-    val attendanceHandle = useAsync("attendance", profile?.id, state.dataVersion, tz) { vm.api.fetchMyAttendance() }
-    val historyHandle = useAsync("history", profile?.id, state.dataVersion) { vm.api.fetchMyHistory(profile?.id) }
-    val disputesHandle = useAsync("my-disputes", profile?.id, state.dataVersion) { vm.api.fetchMyDisputes(profile?.id) }
+    val today = todayIn(tz)
+    var mode by remember { mutableStateOf("list") }
+    var calendarMonth by remember { mutableStateOf(today.take(7)) }
+    LaunchedEffect(calendarRequest) {
+        if (calendarRequest > 0) mode = "calendar"
+    }
+    val attendanceHandle = useCachedAsync(vm, "my-attendance", profile?.id, state.dataVersion, tz) { vm.api.fetchMyAttendance() }
+    val historyHandle = useCachedAsync(vm, "my-history:${profile?.id ?: "self"}", profile?.id, state.dataVersion) { vm.api.fetchMyHistory(profile?.id) }
+    val disputesHandle = useCachedAsync(vm, "disputes:mine:${profile?.id ?: "self"}", profile?.id, state.dataVersion) { vm.api.fetchMyDisputes(profile?.id) }
 
     var visibleCount by remember { mutableIntStateOf(40) }
     var disputeRecordId by remember { mutableStateOf<String?>(null) }
@@ -120,6 +136,24 @@ fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
             },
         )
 
+        SegmentedControl(
+            value = mode,
+            onChange = { mode = it },
+            options = listOf(
+                SegmentOption("list", "List", Icons.Outlined.List),
+                SegmentOption("calendar", "Calendar", Icons.Outlined.CalendarMonth),
+            ),
+        )
+        Spacer(Modifier.height(20.dp))
+
+        if (mode == "calendar") {
+            StudentCalendarContent(
+                vm = vm,
+                state = state,
+                month = calendarMonth,
+                onMonthChange = { calendarMonth = it },
+            )
+        } else {
         val loading = attendanceHandle.state is Async.Loading || historyHandle.state is Async.Loading
         if (loading) {
             LoadingCards(count = 2)
@@ -323,6 +357,7 @@ fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
                 }
             }
         }
+        }
     }
 
     if (disputeRecordId != null) {
@@ -390,6 +425,70 @@ fun StudentAttendanceScreen(vm: AppViewModel, state: AppUiState) {
                 )
             },
         )
+    }
+}
+
+@Composable
+private fun StudentCalendarContent(
+    vm: AppViewModel,
+    state: AppUiState,
+    month: String,
+    onMonthChange: (String) -> Unit,
+) {
+    val profile = state.profile
+    val sectionId = profile?.sectionId
+    val tz = state.settings.timezone
+    val today = todayIn(tz)
+    val bounds = remember(month) { monthBounds(month) }
+    val calendarHandle = useCachedAsync(
+        vm,
+        "my-calendar:${bounds.first}:${bounds.second}",
+        profile?.id,
+        month,
+        state.dataVersion,
+        tz,
+    ) { vm.api.getMyCalendar(bounds.first, bounds.second) }
+    val holidaysHandle = useCachedAsyncOr(vm, "holidays", emptyList(), state.dataVersion) { vm.api.fetchHolidays() }
+    val timetableHandle = useCachedAsyncOr(vm, "timetable:$sectionId", emptyList(), sectionId, state.dataVersion) {
+        if (sectionId == null) emptyList() else vm.api.fetchTimetable(sectionId)
+    }
+    val subjectsHandle = useCachedAsyncOr(vm, "subjects:$sectionId:false", emptyList(), sectionId, state.dataVersion) {
+        if (sectionId == null) emptyList() else vm.api.fetchSubjects(sectionId, false)
+    }
+
+    when (val st = calendarHandle.state) {
+        is Async.Failure -> ErrorState(message = "Your calendar could not be loaded.", onRetry = calendarHandle.reload)
+        else -> {
+            val sessions = (calendarHandle.dataOrNull ?: emptyList()).map { s ->
+                CalendarSessionItem(
+                    id = s.id,
+                    date = s.date,
+                    periodNo = s.periodNo,
+                    startTime = s.startTime,
+                    endTime = s.endTime,
+                    room = s.room,
+                    status = s.status,
+                    isSubstitute = s.isSubstitute,
+                    subjectId = s.subjectId,
+                    sectionId = s.sectionId,
+                    subjectName = s.subjectName ?: "Class",
+                    subjectCode = s.subjectCode,
+                    attendanceStatus = s.attendanceStatus,
+                )
+            }
+            val holidays = (holidaysHandle.dataOrNull ?: emptyList()).filter { it.sectionId == null || it.sectionId == sectionId }
+            MonthCalendar(
+                month = month,
+                onMonthChange = onMonthChange,
+                today = today,
+                sessions = sessions,
+                timetable = timetableHandle.dataOrNull ?: emptyList(),
+                subjects = subjectsHandle.dataOrNull ?: emptyList(),
+                holidays = holidays,
+                showStudentStatus = true,
+                loading = st is Async.Loading,
+            )
+        }
     }
 }
 

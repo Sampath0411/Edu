@@ -6,6 +6,7 @@
 
 import { HttpError, fail, json, methodNotAllowed, preflight, readJson } from '../_shared/http.ts';
 import { requireAdmin, serviceClient } from '../_shared/auth.ts';
+import { logAdminAction } from '../_shared/adminLog.ts';
 
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 const MAX_BULK = 200;
@@ -25,7 +26,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return methodNotAllowed(req);
 
   try {
-    await requireAdmin(req);
+    const admin = await requireAdmin(req);
     const body = await readJson(req);
     const action = String(body.action ?? '').trim();
     const db = serviceClient();
@@ -60,6 +61,16 @@ Deno.serve(async (req) => {
         removed.push({ profile_id: profileId, reg_no: profile.reg_no, full_name: profile.full_name });
       }
     }
+    await logAdminAction(
+      db,
+      admin,
+      'students.remove_bulk',
+      `Removed ${removed.length} of ${profileIds.length} student${profileIds.length === 1 ? '' : 's'}`,
+      {
+        targetType: 'profile',
+        details: { profile_ids: profileIds, removed, failed_count: failed.length },
+      },
+    );
     return json(req, { removed, failed });
   } catch (error) {
     if (error instanceof HttpError) return fail(req, error.status, error.message);

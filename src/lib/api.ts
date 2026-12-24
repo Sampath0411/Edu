@@ -26,6 +26,20 @@ import type {
   AttendanceRowInput,
   TempCredentials,
   NotificationPreference,
+  CalendarSession,
+  HolidayUpsertInput,
+  HolidayUpsertResult,
+  HolidayImportRow,
+  HolidayImportResult,
+  HolidayDeleteResult,
+  BulkMoveResult,
+  AuditLogResult,
+  NotificationDeliveryResult,
+  DeliveryRetryResult,
+  DeliveryStatus,
+  DeliveryChannel,
+  BulkResetResult,
+  RepBulkRemoveResult,
 } from '../types';
 
 export class ApiError extends Error {
@@ -385,6 +399,83 @@ export async function fetchSettings(): Promise<AppSettings> {
     ),
   };
 }
+
+// --- Calendar, audit, deliveries and admin bulk tools ----------------------
+
+export const getMyCalendar = (from: string, to: string) =>
+  rpc<CalendarSession[]>('get_my_calendar', { p_from: from, p_to: to });
+
+export const adminUpsertHoliday = (input: HolidayUpsertInput) =>
+  rpc<HolidayUpsertResult>('admin_upsert_holiday', {
+    p_holiday_id: input.holidayId ?? null,
+    p_section_id: input.sectionId ?? null,
+    p_date: input.date,
+    p_title: input.title,
+  });
+
+export const adminDeleteHolidays = (holidayIds: string[]) =>
+  rpc<HolidayDeleteResult>('admin_delete_holidays', { p_holiday_ids: holidayIds });
+
+export const adminImportHolidays = (rows: HolidayImportRow[]) =>
+  rpc<HolidayImportResult>('admin_import_holidays', { p_rows: rows });
+
+export const adminMoveStudentsBulk = (studentIds: string[], sectionId: string, effectiveOn?: string | null) =>
+  rpc<BulkMoveResult>('admin_move_students_bulk', {
+    p_student_ids: studentIds,
+    p_section_id: sectionId,
+    p_effective_on: effectiveOn ?? null,
+  });
+
+export interface AuditLogFilters {
+  kind?: 'all' | 'attendance' | 'session' | 'admin';
+  sectionId?: string | null;
+  from?: string | null;
+  to?: string | null;
+  search?: string | null;
+  limit?: number;
+  offset?: number;
+}
+
+export const adminListAuditLog = (filters: AuditLogFilters = {}) =>
+  rpc<AuditLogResult>('admin_list_audit_log', {
+    p_kind: filters.kind ?? 'all',
+    p_section_id: filters.sectionId ?? null,
+    p_from: filters.from ?? null,
+    p_to: filters.to ?? null,
+    p_search: filters.search ?? null,
+    p_limit: filters.limit ?? 50,
+    p_offset: filters.offset ?? 0,
+  });
+
+export interface DeliveryFilters {
+  status?: DeliveryStatus | '' | null;
+  channel?: DeliveryChannel | '' | null;
+  from?: string | null;
+  to?: string | null;
+  search?: string | null;
+  limit?: number;
+  offset?: number;
+}
+
+export const adminListNotificationDeliveries = (filters: DeliveryFilters = {}) =>
+  rpc<NotificationDeliveryResult>('admin_list_notification_deliveries', {
+    p_status: filters.status || null,
+    p_channel: filters.channel || null,
+    p_from: filters.from ?? null,
+    p_to: filters.to ?? null,
+    p_search: filters.search ?? null,
+    p_limit: filters.limit ?? 50,
+    p_offset: filters.offset ?? 0,
+  });
+
+export const adminRetryNotificationDeliveries = (deliveryIds: number[]) =>
+  rpc<DeliveryRetryResult>('admin_retry_notification_deliveries', { p_delivery_ids: deliveryIds });
+
+export const resetPasswordsBulk = (profileIds: string[]) =>
+  edge<BulkResetResult>('admin-reset-password', { profile_ids: profileIds });
+
+export const adminRemoveRepsBulk = (profileIds: string[]) =>
+  edge<RepBulkRemoveResult>('admin-manage-reps', { action: 'remove_bulk', profile_ids: profileIds });
 
 export function toThresholds(settings: Pick<AppSettings, 'attendance_threshold' | 'warning_threshold'>) {
   return { danger: settings.attendance_threshold, warning: settings.warning_threshold };

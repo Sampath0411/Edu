@@ -38,8 +38,8 @@ The native companion in `android/` is written in Kotlin with Jetpack Compose and
 | UI | Jetpack Compose (Material 3), single-activity `MainActivity` |
 | minSdk | 26 (Android 8.0) |
 | targetSdk / compileSdk | 36 / 36 |
-| Version | `versionName = "1.2.6"`, `versionCode = 9` in `android/app/build.gradle.kts` (single source of truth) |
-| Storage | Encrypted SharedPreferences for the session/quick-sign-in token; Room for the offline attendance queue; plain SharedPreferences cache for widgets |
+| Version | `versionName = "1.3.0"`, `versionCode = 14` in `android/app/build.gradle.kts` (single source of truth) |
+| Storage | Encrypted SharedPreferences for the session/quick-sign-in token; Room for the offline attendance queue and per-user read cache; plain SharedPreferences cache for widgets |
 | Background | WorkManager for periodic alert polling, offline sync, widget refresh and 12-hour update checks |
 | Home-screen widgets | Overall attendance widget and today's timetable widget (`com.studentattendance.app.widgets`), refreshed by a connected WorkManager job and on widget updates |
 | Navigation | Floating curved pill bottom navigation with rounded icons |

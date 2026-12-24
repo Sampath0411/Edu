@@ -50,12 +50,15 @@ import {
   DEFAULT_SETTINGS,
   adminCreateSection,
   adminMoveStudent,
+  adminMoveStudentsBulk,
+  adminRemoveRepsBulk,
   adminRemoveStudentsBulk,
   adminUpdateSettings,
   errorMessage,
   importStudents,
   manageReps,
   resetPassword,
+  resetPasswordsBulk,
 } from '../../lib/api';
 import { todayIn } from '../../lib/dates';
 import { downloadBlob, exportCredentialsCsv, toCsv } from '../../lib/exports';
@@ -68,14 +71,20 @@ import {
 import { validateEmail, validateRegNo } from '../../lib/validation';
 import type { ImportResult, Profile, Section, TempCredentials } from '../../types';
 import { AdminNoticesTab } from './AdminNoticesTab';
+import { AdminCalendarTab } from './AdminCalendarTab';
+import { AdminAuditTab } from './AdminAuditTab';
+import { AdminDeliveriesTab } from './AdminDeliveriesTab';
 
-type Tab = 'students' | 'import' | 'reps' | 'notices' | 'rules';
+type Tab = 'students' | 'import' | 'reps' | 'calendar' | 'notices' | 'audit' | 'deliveries' | 'rules';
 
 const TAB_OPTIONS: { value: Tab; label: string }[] = [
   { value: 'students', label: 'Students' },
   { value: 'import', label: 'Import' },
   { value: 'reps', label: 'Representatives' },
+  { value: 'calendar', label: 'Calendar' },
   { value: 'notices', label: 'Notices' },
+  { value: 'audit', label: 'Audit log' },
+  { value: 'deliveries', label: 'Deliveries' },
   { value: 'rules', label: 'Rules' },
 ];
 
@@ -247,6 +256,14 @@ function StudentsTab({
   const [moveError, setMoveError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkMoveSectionId, setBulkMoveSectionId] = useState('');
+  const [bulkMoveDate, setBulkMoveDate] = useState(() => todayIn(settings.timezone));
+  const [bulkMoveError, setBulkMoveError] = useState<string | null>(null);
+  const [bulkMoveResult, setBulkMoveResult] = useState<{ moved: number; failed: { full_name: string; error: string }[]; section: string } | null>(null);
+  const [bulkResetConfirmOpen, setBulkResetConfirmOpen] = useState(false);
+  const [assignRepSeat, setAssignRepSeat] = useState<'CR' | 'LR' | null>(null);
+  const [assignRepConfirmOpen, setAssignRepConfirmOpen] = useState(false);
   const selectAllRef = useRef<HTMLInputElement>(null);
 
   const addMutation = useMutation({
@@ -358,6 +375,77 @@ function StudentsTab({
     onError: (error) => {
       setBulkConfirmOpen(false);
       toast(errorMessage(error, 'Could not remove the selected students.'), 'error');
+    },
+  });
+
+  const bulkResetMutation = useMutation({
+    mutationFn: (profileIds: string[]) => resetPasswordsBulk(profileIds),
+    onSuccess: async (result) => {
+      setBulkResetConfirmOpen(false);
+      const issued = result.results
+        .filter((row) => row.temp_password)
+        .map((row) => ({
+          reg_no: row.reg_no ?? '',
+          full_name: row.full_name ?? '',
+          temp_password: row.temp_password as string,
+        }));
+      if (issued.length > 0) onIssued(issued);
+      setSelectedIds(new Set(result.results.filter((row) => row.error).map((row) => row.profile_id)));
+      if (result.failed > 0) {
+        toast(`Reset ${result.reset} ${result.reset === 1 ? 'password' : 'passwords'}. ${result.failed} failed.`, result.reset > 0 ? 'info' : 'error');
+      } else {
+        toast(`Reset ${result.reset} ${result.reset === 1 ? 'password' : 'passwords'}.`, 'success');
+      }
+      await queryClient.invalidateQueries({ queryKey: ['profiles'] });
+    },
+    onError: (error) => {
+      setBulkResetConfirmOpen(false);
+      toast(errorMessage(error, 'Could not reset the selected passwords.'), 'error');
+    },
+  });
+
+  const bulkMoveMutation = useMutation({
+    mutationFn: ({ studentIds, sectionId, effectiveOn }: { studentIds: string[]; sectionId: string; effectiveOn: string }) =>
+      adminMoveStudentsBulk(studentIds, sectionId, effectiveOn),
+    onSuccess: async (result) => {
+      setBulkMoveError(null);
+      setBulkMoveResult({
+        moved: result.moved.length,
+        failed: result.failed.map((item) => ({ full_name: `${item.full_name} (${item.reg_no})`, error: item.error })),
+        section: result.target_section.name,
+      });
+      setSelectedIds(new Set(result.failed.map((item) => item.student_id)));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['profiles'] }),
+        queryClient.invalidateQueries({ queryKey: ['overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['report'] }),
+        queryClient.invalidateQueries({ queryKey: ['reps'] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.myAttendance }),
+      ]);
+    },
+    onError: (error) => setBulkMoveError(errorMessage(error, 'Could not move the selected students.')),
+  });
+
+  const assignRepMutation = useMutation({
+    mutationFn: ({ profileId, seat }: { profileId: string; seat: 'CR' | 'LR' }) =>
+      manageReps({ action: 'assign', section_id: section.id, rep_type: seat === 'CR' ? 'cr' : 'lr', profile_id: profileId }),
+    onSuccess: async (result, variables) => {
+      setAssignRepConfirmOpen(false);
+      setAssignRepSeat(null);
+      toast(
+        `${result.full_name ?? result.reg_no} is now the ${variables.seat} of ${section.name}.` +
+          (result.replaced_profile_id ? ' The previous representative is now a student.' : ''),
+        'success',
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['reps'] }),
+        queryClient.invalidateQueries({ queryKey: ['profiles'] }),
+        queryClient.invalidateQueries({ queryKey: ['disputes'] }),
+      ]);
+    },
+    onError: (error) => {
+      setAssignRepConfirmOpen(false);
+      toast(errorMessage(error, 'Could not assign the representative.'), 'error');
     },
   });
 
@@ -487,6 +575,48 @@ function StudentsTab({
                 >
                   Clear
                 </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={MoveRight}
+                  onClick={() => {
+                    setBulkMoveError(null);
+                    setBulkMoveResult(null);
+                    setBulkMoveSectionId(otherSections[0]?.id ?? '');
+                    setBulkMoveDate(today);
+                    setBulkMoveOpen(true);
+                  }}
+                  disabled={bulkRemoveMutation.isPending || otherSections.length === 0}
+                  title={otherSections.length === 0 ? 'Create another section before moving students.' : 'Move selected students'}
+                >
+                  Move selected
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={KeyRound}
+                  onClick={() => setBulkResetConfirmOpen(true)}
+                  disabled={bulkResetMutation.isPending}
+                >
+                  Reset passwords
+                </Button>
+                {selectedIds.size === 1
+                  ? (['CR', 'LR'] as const).map((seat) => (
+                      <Button
+                        key={seat}
+                        variant="secondary"
+                        size="sm"
+                        icon={UserCog}
+                        onClick={() => {
+                          setAssignRepSeat(seat);
+                          setAssignRepConfirmOpen(true);
+                        }}
+                        disabled={assignRepMutation.isPending}
+                      >
+                        Make {seat}
+                      </Button>
+                    ))
+                  : null}
                 <Button
                   variant="danger"
                   size="sm"
@@ -698,6 +828,153 @@ function StudentsTab({
             ) : null}
           </ul>
         </div>
+      </ConfirmDialog>
+
+      <Modal
+        open={bulkMoveOpen}
+        onClose={() => {
+          if (!bulkMoveMutation.isPending) {
+            setBulkMoveOpen(false);
+            setBulkMoveResult(null);
+          }
+        }}
+        title={`Move ${selectedIds.size} selected ${selectedIds.size === 1 ? 'student' : 'students'}`}
+        description="Past attendance stays with the section where it was marked. The new section applies from the effective date."
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setBulkMoveOpen(false);
+                setBulkMoveResult(null);
+              }}
+              disabled={bulkMoveMutation.isPending}
+            >
+              {bulkMoveResult ? 'Close' : 'Cancel'}
+            </Button>
+            {bulkMoveResult ? null : (
+              <Button
+                icon={MoveRight}
+                loading={bulkMoveMutation.isPending}
+                disabled={otherSections.length === 0 || !bulkMoveSectionId}
+                onClick={() => {
+                  if (!bulkMoveSectionId) return setBulkMoveError('Choose the section to move these students into.');
+                  if (bulkMoveSectionId === section.id) return setBulkMoveError('Choose a different section.');
+                  if (!bulkMoveDate) return setBulkMoveError('Choose the date the move takes effect.');
+                  if (bulkMoveDate > today) return setBulkMoveError('The effective date cannot be in the future.');
+                  setBulkMoveError(null);
+                  bulkMoveMutation.mutate({
+                    studentIds: [...selectedIds],
+                    sectionId: bulkMoveSectionId,
+                    effectiveOn: bulkMoveDate,
+                  });
+                }}
+              >
+                Move {selectedIds.size} {selectedIds.size === 1 ? 'student' : 'students'}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {bulkMoveError ? (
+            <Notice tone="danger" role="alert">
+              {bulkMoveError}
+            </Notice>
+          ) : null}
+          {bulkMoveResult ? (
+            <div className="space-y-2">
+              <Notice tone={bulkMoveResult.moved > 0 ? 'accent' : 'danger'}>
+                Moved {bulkMoveResult.moved} {bulkMoveResult.moved === 1 ? 'student' : 'students'} to {bulkMoveResult.section}.
+                {bulkMoveResult.failed.length > 0 ? ` ${bulkMoveResult.failed.length} could not be moved.` : ''}
+              </Notice>
+              {bulkMoveResult.failed.length > 0 ? (
+                <ul className="max-h-40 space-y-1 overflow-y-auto rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm text-danger">
+                  {bulkMoveResult.failed.map((item, index) => (
+                    <li key={`${item.full_name}-${index}`}>
+                      <span className="font-semibold">{item.full_name}</span>: {item.error}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <Field label="Move to section" htmlFor="bulk-move-target-section">
+                <Select
+                  id="bulk-move-target-section"
+                  value={bulkMoveSectionId}
+                  onChange={(event) => setBulkMoveSectionId(event.target.value)}
+                  disabled={otherSections.length === 0}
+                >
+                  {otherSections.length === 0 ? <option value="">No other sections yet</option> : null}
+                  {otherSections.map((target) => (
+                    <option key={target.id} value={target.id}>
+                      {target.name} - Year {target.year} - {target.department}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Effective from" htmlFor="bulk-move-effective-date" hint="Defaults to today. Cannot be in the future.">
+                <Input
+                  id="bulk-move-effective-date"
+                  type="date"
+                  value={bulkMoveDate}
+                  max={today}
+                  onChange={(event) => setBulkMoveDate(event.target.value)}
+                />
+              </Field>
+            </>
+          )}
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={bulkResetConfirmOpen}
+        onClose={() => {
+          if (!bulkResetMutation.isPending) setBulkResetConfirmOpen(false);
+        }}
+        onConfirm={() => {
+          if (selectedIds.size > 0) bulkResetMutation.mutate([...selectedIds]);
+        }}
+        title={`Reset passwords for ${selectedIds.size} selected ${selectedIds.size === 1 ? 'student' : 'students'}?`}
+        description="Each gets a new random temporary password. Existing sessions are signed out and everyone must choose a new password on next sign-in. The one-time credential list is shown right after."
+        confirmLabel={`Reset ${selectedIds.size} ${selectedIds.size === 1 ? 'password' : 'passwords'}`}
+        tone="danger"
+        loading={bulkResetMutation.isPending}
+      />
+
+      <ConfirmDialog
+        open={assignRepConfirmOpen && assignRepSeat !== null}
+        onClose={() => {
+          if (!assignRepMutation.isPending) {
+            setAssignRepConfirmOpen(false);
+            setAssignRepSeat(null);
+          }
+        }}
+        onConfirm={() => {
+          const studentId = [...selectedIds][0];
+          if (studentId && assignRepSeat) assignRepMutation.mutate({ profileId: studentId, seat: assignRepSeat });
+        }}
+        title={assignRepSeat ? `Make this student the ${assignRepSeat} of ${section.name}?` : 'Assign representative?'}
+        description={
+          assignRepSeat
+            ? `The student becomes the ${assignRepSeat}. If someone already holds that seat, they become a regular student; their attendance and sign-in stay unchanged.`
+            : ''
+        }
+        confirmLabel={assignRepSeat ? `Make ${assignRepSeat}` : 'Assign'}
+        tone="primary"
+        loading={assignRepMutation.isPending}
+      >
+        {students
+          .filter((student) => selectedIds.has(student.id))
+          .slice(0, 1)
+          .map((student) => (
+            <p key={student.id} className="text-sm text-ink-2">
+              <span className="font-semibold text-ink">{student.full_name}</span>{' '}
+              <span className="font-mono text-xs text-muted">{student.reg_no}</span>
+            </p>
+          ))}
       </ConfirmDialog>
 
       <Modal
@@ -1099,6 +1376,38 @@ function RepsTab({
   const [assignSeat, setAssignSeat] = useState<'CR' | 'LR' | null>(null);
   const [assignProfileId, setAssignProfileId] = useState('');
   const [removeTarget, setRemoveTarget] = useState<RepWithProfile | null>(null);
+  const [selectedRepIds, setSelectedRepIds] = useState<Set<string>>(() => new Set());
+  const [bulkRemoveConfirmOpen, setBulkRemoveConfirmOpen] = useState(false);
+
+  const bulkRemoveRepsMutation = useMutation({
+    mutationFn: (profileIds: string[]) => adminRemoveRepsBulk(profileIds),
+    onSuccess: async (result) => {
+      setBulkRemoveConfirmOpen(false);
+      setSelectedRepIds(new Set(result.failed.map((item) => item.profile_id)));
+      if (result.failed.length > 0) {
+        toast(
+          `Removed ${result.removed.length} ${result.removed.length === 1 ? 'representative' : 'representatives'}. ${result.failed.length} failed.`,
+          result.removed.length > 0 ? 'info' : 'error',
+        );
+      } else {
+        toast(`Removed ${result.removed.length} ${result.removed.length === 1 ? 'representative' : 'representatives'}.`, 'success');
+      }
+      await refreshRepData();
+    },
+    onError: (error) => {
+      setBulkRemoveConfirmOpen(false);
+      toast(errorMessage(error, 'Could not remove the selected representatives.'), 'error');
+    },
+  });
+
+  function toggleRepSelected(id: string) {
+    setSelectedRepIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   async function refreshRepData() {
     await Promise.all([
@@ -1211,6 +1520,26 @@ function RepsTab({
         ) : repsQuery.isError ? (
           <ErrorState message="Representatives could not be loaded." onRetry={() => void repsQuery.refetch()} />
         ) : (
+          <>
+          {selectedRepIds.size > 0 ? (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-bg-tint/60 px-3.5 py-2.5">
+              <span className="text-sm font-semibold text-ink-2">{selectedRepIds.size} selected</span>
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setSelectedRepIds(new Set())} disabled={bulkRemoveRepsMutation.isPending}>
+                  Clear
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  icon={UserMinus}
+                  onClick={() => setBulkRemoveConfirmOpen(true)}
+                  disabled={bulkRemoveRepsMutation.isPending}
+                >
+                  Remove rep role
+                </Button>
+              </div>
+            </div>
+          ) : null}
           <div className="grid gap-3.5 sm:grid-cols-2">
             {(['CR', 'LR'] as const).map((seat) => {
               const rep = repFor(seat);
@@ -1219,6 +1548,15 @@ function RepsTab({
                 <Card key={seat} className="flex flex-col p-4 sm:p-5">
                   <div className="flex items-center justify-between gap-3">
                     <span className="inline-flex items-center gap-2">
+                      {rep ? (
+                        <input
+                          type="checkbox"
+                          checked={selectedRepIds.has(rep.profile_id)}
+                          onChange={() => toggleRepSelected(rep.profile_id)}
+                          aria-label={`Select ${profile?.full_name ?? `${seat} representative`}`}
+                          className="size-4 accent-accent"
+                        />
+                      ) : null}
                       <Badge tone={seat === 'CR' ? 'accent' : 'neutral'}>{seat}</Badge>
                       <span className="text-sm font-semibold text-ink">
                         {seat === 'CR' ? 'Class Representative' : 'Lady Representative'}
@@ -1281,6 +1619,7 @@ function RepsTab({
               );
             })}
           </div>
+          </>
         )}
       </section>
 
@@ -1414,6 +1753,21 @@ function RepsTab({
         confirmLabel="Remove representative"
         tone="danger"
         loading={removeMutation.isPending}
+      />
+
+      <ConfirmDialog
+        open={bulkRemoveConfirmOpen}
+        onClose={() => {
+          if (!bulkRemoveRepsMutation.isPending) setBulkRemoveConfirmOpen(false);
+        }}
+        onConfirm={() => {
+          if (selectedRepIds.size > 0) bulkRemoveRepsMutation.mutate([...selectedRepIds]);
+        }}
+        title={`Remove ${selectedRepIds.size} selected ${selectedRepIds.size === 1 ? 'representative' : 'representatives'}?`}
+        description="They become regular students again. Their accounts, passwords and attendance records are kept."
+        confirmLabel="Remove rep role"
+        tone="danger"
+        loading={bulkRemoveRepsMutation.isPending}
       />
     </div>
   );
@@ -1769,6 +2123,9 @@ export default function AdminPage() {
           {tab === 'import' ? <ImportTab key={`import-${activeSection.id}`} section={activeSection} onIssued={handleIssued} /> : null}
           {tab === 'reps' ? <RepsTab key={`reps-${activeSection.id}`} section={activeSection} onIssued={handleIssued} /> : null}
           {tab === 'notices' ? <AdminNoticesTab key={`notices-${activeSection.id}`} section={activeSection} sections={sections} /> : null}
+          {tab === 'calendar' ? <AdminCalendarTab key={`calendar-${activeSection.id}`} section={activeSection} sections={sections} /> : null}
+          {tab === 'audit' ? <AdminAuditTab key={`audit-${activeSection.id}`} sections={sections} /> : null}
+          {tab === 'deliveries' ? <AdminDeliveriesTab /> : null}
           {tab === 'rules' ? <RulesTab /> : null}
         </>
       ) : null}

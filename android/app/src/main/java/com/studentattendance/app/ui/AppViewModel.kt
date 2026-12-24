@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -75,6 +76,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         boot()
+        viewModelScope.launch {
+            container.readCache.status.collect { status ->
+                _state.update { it.copy(cacheUsing = status.usingCache, cacheSavedAt = status.savedAt) }
+            }
+        }
     }
 
     fun toast(message: String) {
@@ -134,6 +140,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     applySignedIn(profile, settings)
                     clearOtherQueuedUsers(profile.id)
+                    clearOtherCachedUsers(profile.id)
                     // Mirror the web's explicit reload behaviour: no quick-token rotation.
                     ensureQuickEnrollment(profile, explicit = false)
                     afterSignInSideEffects(profile)
@@ -181,7 +188,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val uid = _state.value.profile?.id ?: store.userId
         if (uid != null) store.clearDeadline(uid)
         withContext(NonCancellable) {
-            if (uid != null) clearQueuedForUser(uid)
+            if (uid != null) {
+                clearQueuedForUser(uid)
+                clearCachedForUser(uid)
+            }
+            clearAllCaches()
             store.clearSession()
         }
         clearWidgetCache()
@@ -205,7 +216,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val sid = sessionIdFromToken(store.accessToken)
             val storedQuick = store.readQuickLogin()
             withContext(NonCancellable + Dispatchers.IO) {
-                if (uid != null) clearQueuedForUser(uid)
+                if (uid != null) {
+                    clearQueuedForUser(uid)
+                    clearCachedForUser(uid)
+                }
+                clearAllCaches()
                 if (sid != null) {
                     try {
                         api.releaseActiveSession(sid)
@@ -384,7 +399,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             store.sessionReplacedFlag = true
             // send logout while the access token is still present
             withContext(NonCancellable) {
-                if (uid != null) clearQueuedForUser(uid)
+                if (uid != null) {
+                    clearQueuedForUser(uid)
+                    clearCachedForUser(uid)
+                }
+                clearAllCaches()
                 try {
                     container.service.signOutLocal()
                 } catch (_: Throwable) {
@@ -463,6 +482,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     profile
                 }
                 clearOtherQueuedUsers(result.id)
+                clearOtherCachedUsers(result.id)
                 _state.update { it.copy(signingIn = false) }
                 viewModelScope.launch {
                     try {
@@ -543,6 +563,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     loaded
                 }
                 clearOtherQueuedUsers(profile.id)
+                clearOtherCachedUsers(profile.id)
                 _state.update { it.copy(signingIn = false, quickLogin = store.readQuickLogin()) }
                 viewModelScope.launch {
                     try {
@@ -902,7 +923,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val storedQuick = store.readQuickLogin()
         val sid = sessionIdFromToken(store.accessToken)
         withContext(NonCancellable) {
-            if (uid != null) clearQueuedForUser(uid)
+            if (uid != null) {
+                clearQueuedForUser(uid)
+                clearCachedForUser(uid)
+            }
+            clearAllCaches()
             withContext(Dispatchers.IO) {
                 try {
                     if (sid != null) api.releaseActiveSession(sid)
@@ -948,6 +973,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun clearOtherQueuedUsers(uid: String) {
         try {
             withContext(Dispatchers.IO) { container.offlineQueue.clearOtherUsers(uid) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+
+    private suspend fun clearCachedForUser(uid: String) {
+        try {
+            withContext(Dispatchers.IO) { container.readCache.clearForUser(uid) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+
+    private suspend fun clearOtherCachedUsers(uid: String) {
+        try {
+            withContext(Dispatchers.IO) { container.readCache.clearOtherUsers(uid) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+
+    private suspend fun clearAllCaches() {
+        try {
+            withContext(Dispatchers.IO) { container.readCache.clearAll() }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {

@@ -84,7 +84,8 @@ import com.studentattendance.app.ui.components.SectionTitle
 import com.studentattendance.app.ui.components.SelectOption
 import com.studentattendance.app.ui.components.SwitchRow
 import com.studentattendance.app.ui.components.isCurrentlyOnline
-import com.studentattendance.app.ui.components.useAsync
+import com.studentattendance.app.ui.components.useCachedAsync
+import com.studentattendance.app.ui.components.useCachedAsyncOr
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
@@ -184,47 +185,29 @@ fun MarkScreen(vm: AppViewModel, state: AppUiState) {
     var stateBusy by remember { mutableStateOf(false) }
 
     // Data loads ------------------------------------------------------------
-    val subjectsHandle = useAsync("mark-subjects", sectionId, state.dataVersion) {
+    val subjectsHandle = useCachedAsync(vm, "subjects:$sectionId:true", sectionId, state.dataVersion) {
         vm.api.fetchSubjects(sectionId, true).sortedBy { it.code }
     }
-    val timetableHandle = useAsync("mark-timetable", sectionId, state.dataVersion) {
+    val timetableHandle = useCachedAsync(vm, "timetable:$sectionId", sectionId, state.dataVersion) {
         vm.api.fetchTimetable(sectionId)
     }
-    val rosterHandle = useAsync("mark-roster", sectionId, state.dataVersion) {
+    val rosterHandle = useCachedAsync(vm, "profiles:$sectionId:with-reps", sectionId, state.dataVersion) {
         vm.api.fetchSectionRoster(sectionId, includeReps = true)
     }
-    val holidaysHandle = useAsync("mark-holidays", state.dataVersion) {
-        try {
-            vm.api.fetchHolidays()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            emptyList()
-        }
+    val holidaysHandle = useCachedAsyncOr(vm, "holidays", emptyList(), state.dataVersion) {
+        vm.api.fetchHolidays()
     }
-    val sessionsHandle = useAsync("mark-sessions", sectionId, date, state.dataVersion) {
+    val sessionsHandle = useCachedAsync(vm, "sessions:$sectionId:$date:$date", sectionId, date, state.dataVersion) {
         vm.api.fetchSectionSessions(sectionId, date, date)
     }
-    val recordsHandle = useAsync("mark-records", sectionId, date, state.dataVersion) {
+    val recordsHandle = useCachedAsync(vm, "records:$sectionId:$date:$date", sectionId, date, state.dataVersion) {
         vm.api.fetchSectionRecords(sectionId, date, date)
     }
-    val overviewHandle = useAsync("mark-overview", sectionId, state.dataVersion) {
-        try {
-            vm.api.getSectionOverview(sectionId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            null
-        }
+    val overviewHandle = useCachedAsyncOr(vm, "overview:$sectionId", null, sectionId, state.dataVersion) {
+        vm.api.getSectionOverview(sectionId)
     }
-    val enrollmentsHandle = useAsync("mark-enrollments", sectionId, state.dataVersion) {
-        try {
-            vm.api.fetchSectionEnrollments(sectionId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            null
-        }
+    val enrollmentsHandle = useCachedAsyncOr(vm, "enrollments:$sectionId", null, sectionId, state.dataVersion) {
+        vm.api.fetchSectionEnrollments(sectionId)
     }
 
     val pendingCount by produceState(0, state.dataVersion, profile.id) {

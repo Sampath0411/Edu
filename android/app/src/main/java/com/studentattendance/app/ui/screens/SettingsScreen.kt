@@ -58,7 +58,8 @@ import com.studentattendance.app.ui.components.Notice
 import com.studentattendance.app.ui.components.PageHeading
 import com.studentattendance.app.ui.components.SectionTitle
 import com.studentattendance.app.ui.components.SwitchRow
-import com.studentattendance.app.ui.components.useAsync
+import com.studentattendance.app.ui.components.useCachedAsync
+import com.studentattendance.app.ui.components.useCachedAsyncOr
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.MonoFont
@@ -76,7 +77,7 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
     val scope = rememberCoroutineScope()
     val profile = state.profile ?: return
 
-    val sectionHandle = useAsync("settings-section", profile.sectionId, state.dataVersion) {
+    val sectionHandle = useCachedAsyncOr(vm, "section:${profile.sectionId}", null, profile.sectionId, state.dataVersion) {
         val sid = profile.sectionId
         if (sid == null) null else vm.api.fetchSection(sid)
     }
@@ -99,7 +100,7 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
     }
 
     // --- Notification preferences ------------------------------------------
-    val prefsHandle = useAsync("settings-prefs", profile.id, state.dataVersion) {
+    val prefsHandle = useCachedAsync(vm, "notification-preferences:${profile.id}", profile.id, state.dataVersion) {
         vm.api.fetchNotificationPreferences()
     }
     var prefsOverride by remember { mutableStateOf<NotificationPreference?>(null) }

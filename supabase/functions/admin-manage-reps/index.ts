@@ -4,9 +4,11 @@
 // POST { action: 'create', section_id, rep_type, reg_no, full_name, contact_email? }
 // POST { action: 'assign', section_id, rep_type, profile_id }   (replace existing rep)
 // POST { action: 'remove', profile_id }
+// POST { action: 'remove_bulk', profile_ids: [uuid, ...] }
 
 import { HttpError, fail, json, methodNotAllowed, preflight, readJson } from '../_shared/http.ts';
 import { requireAdmin, serviceClient, syntheticEmail } from '../_shared/auth.ts';
+import { logAdminAction } from '../_shared/adminLog.ts';
 import {
   generateTempPassword,
   normalizeEmail,
@@ -17,6 +19,7 @@ import {
 
 type RepType = 'cr' | 'lr';
 const UUID_RE = /^[0-9a-f-]{36}$/i;
+const MAX_BULK = 200;
 
 function parseRepType(value: unknown): RepType {
   const v = String(value ?? '').trim().toLowerCase();
@@ -47,7 +50,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return methodNotAllowed(req);
 
   try {
-    await requireAdmin(req);
+    const admin = await requireAdmin(req);
     const body = await readJson(req);
     const action = String(body.action ?? '').trim();
     const db = serviceClient();
@@ -112,6 +115,19 @@ Deno.serve(async (req) => {
         throw new HttpError(500, 'Could not assign the representative role.');
       }
 
+      await logAdminAction(
+        db,
+        admin,
+        'rep.create',
+        `Created ${repLabel(repType)} ${reg_no} (${full_name}) for ${section.name}`,
+        {
+          targetType: 'profile',
+          targetId: authUser.user.id,
+          sectionId: section.id,
+          details: { reg_no, full_name, rep_type: repLabel(repType), replaced_profile_id: current?.profile_id ?? null },
+        },
+      );
+
       return json(req, {
         profile_id: authUser.user.id,
         reg_no,
@@ -173,6 +189,19 @@ Deno.serve(async (req) => {
         throw new HttpError(500, 'Could not assign the representative role.');
       }
 
+      await logAdminAction(
+        db,
+        admin,
+        'rep.assign',
+        `Assigned ${profile.reg_no} (${profile.full_name}) as ${repLabel(repType)} of ${section.name}`,
+        {
+          targetType: 'profile',
+          targetId: profileId,
+          sectionId: section.id,
+          details: { reg_no: profile.reg_no, rep_type: repLabel(repType), replaced_profile_id: current?.profile_id ?? null },
+        },
+      );
+
       return json(req, {
         profile_id: profileId,
         reg_no: profile.reg_no,
@@ -199,7 +228,62 @@ Deno.serve(async (req) => {
       }
 
       await demote(db, profileId);
+      await logAdminAction(
+        db,
+        admin,
+        'rep.remove',
+        `Removed ${profile.reg_no} (${profile.full_name}) as class representative`,
+        { targetType: 'profile', targetId: profileId, details: { reg_no: profile.reg_no } },
+      );
       return json(req, { profile_id: profileId, reg_no: profile.reg_no, full_name: profile.full_name, role: 'student', changed: true });
+    }
+
+    if (action === 'remove_bulk') {
+      if (!Array.isArray(body.profile_ids)) throw new HttpError(400, 'Choose at least one representative to remove.');
+      const ids = [...new Set(body.profile_ids.map((item) => String(item ?? '').trim()).filter(Boolean))];
+      if (ids.length === 0) throw new HttpError(400, 'Choose at least one representative to remove.');
+      if (ids.length > MAX_BULK) throw new HttpError(400, `You can remove at most ${MAX_BULK} representatives at once.`);
+      if (ids.some((id) => !UUID_RE.test(id))) throw new HttpError(400, 'One of the selected accounts is invalid.');
+
+      const { data: profiles, error: profilesError } = await db
+        .from('profiles')
+        .select('id, reg_no, full_name, role')
+        .in('id', ids);
+      if (profilesError) throw new HttpError(500, 'Could not load the selected accounts.');
+      const byId = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
+
+      const removed: { profile_id: string; reg_no: string; full_name: string }[] = [];
+      const failed: { profile_id: string; reg_no?: string; full_name?: string; error: string }[] = [];
+      for (const profileId of ids) {
+        const profile = byId.get(profileId);
+        if (!profile) {
+          failed.push({ profile_id: profileId, error: 'Account not found.' });
+          continue;
+        }
+        if (profile.role !== 'cr' && profile.role !== 'lr') {
+          failed.push({ profile_id: profileId, reg_no: profile.reg_no, full_name: profile.full_name, error: 'That account is not a class representative.' });
+          continue;
+        }
+        try {
+          await demote(db, profileId);
+          removed.push({ profile_id: profileId, reg_no: profile.reg_no, full_name: profile.full_name });
+        } catch {
+          failed.push({ profile_id: profileId, reg_no: profile.reg_no, full_name: profile.full_name, error: 'Could not remove the representative role.' });
+        }
+      }
+
+      await logAdminAction(
+        db,
+        admin,
+        'rep.remove_bulk',
+        `Removed representative role from ${removed.length} of ${ids.length} account${ids.length === 1 ? '' : 's'}`,
+        {
+          targetType: 'profile',
+          details: { profile_ids: ids, removed, failed_count: failed.length },
+        },
+      );
+
+      return json(req, { removed, failed });
     }
 
     throw new HttpError(400, 'Unknown action.');

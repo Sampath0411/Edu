@@ -12,6 +12,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,6 +98,19 @@ internal fun AdminRepsTab(
     var removeTarget by remember { mutableStateOf<RepWithProfile?>(null) }
     var removing by remember { mutableStateOf(false) }
 
+    var selectedRepIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var bulkRemoveConfirmOpen by remember { mutableStateOf(false) }
+    var bulkRemovingReps by remember { mutableStateOf(false) }
+    val activeRepSelection = remember(selectedRepIds, reps) {
+        val valid = reps.map { it.rep.profileId }.toSet()
+        selectedRepIds.filter { it in valid }.toSet()
+    }
+    val checkboxColors = CheckboxDefaults.colors(
+        checkedColor = c.accent,
+        uncheckedColor = c.lineStrong,
+        checkmarkColor = c.accentInk,
+    )
+
     fun repFor(type: String): RepWithProfile? = reps.firstOrNull { it.rep.repType.equals(type, ignoreCase = true) }
 
     fun createRep() {
@@ -143,6 +158,36 @@ internal fun AdminRepsTab(
                 formError = errorMessage(e, "Could not add the representative.")
             } finally {
                 creating = false
+            }
+        }
+    }
+
+    fun toggleRepSelected(id: String) {
+        selectedRepIds = if (id in selectedRepIds) selectedRepIds - id else selectedRepIds + id
+    }
+
+    fun removeSelectedRepsNow() {
+        if (bulkRemovingReps) return
+        val ids = activeRepSelection.toList()
+        if (ids.isEmpty()) return
+        bulkRemovingReps = true
+        scope.launch {
+            try {
+                val result = vm.api.adminRemoveRepsBulk(ids)
+                bulkRemoveConfirmOpen = false
+                selectedRepIds = result.failed.map { it.profileId }.toSet()
+                vm.toast(
+                    "Removed ${result.removed.size} ${if (result.removed.size == 1) "representative" else "representatives"}." +
+                        if (result.failed.isNotEmpty()) " ${result.failed.size} failed." else "",
+                )
+                vm.bumpDataVersion()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                bulkRemoveConfirmOpen = false
+                vm.toast(errorMessage(e, "Could not remove the selected representatives."))
+            } finally {
+                bulkRemovingReps = false
             }
         }
     }
@@ -208,6 +253,17 @@ internal fun AdminRepsTab(
         loading = removing,
     )
 
+    ConfirmDialog(
+        open = bulkRemoveConfirmOpen,
+        title = "Remove ${activeRepSelection.size} selected ${if (activeRepSelection.size == 1) "representative" else "representatives"}?",
+        description = "They become regular students again. Their accounts, passwords and attendance records are kept.",
+        confirmLabel = "Remove rep role",
+        onConfirm = { removeSelectedRepsNow() },
+        onDismiss = { if (!bulkRemovingReps) bulkRemoveConfirmOpen = false },
+        tone = "danger",
+        loading = bulkRemovingReps,
+    )
+
     val currentSeat = assignSeat
     if (currentSeat != null) {
         val currentRep = repFor(currentSeat)
@@ -270,6 +326,39 @@ internal fun AdminRepsTab(
                     onRetry = repsHandle.reload,
                 )
                 else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (activeRepSelection.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${activeRepSelection.size} selected",
+                                fontFamily = BodyFont,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                color = c.muted,
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AppButton(
+                                    text = "Clear",
+                                    onClick = { selectedRepIds = emptySet() },
+                                    variant = ButtonVariant.GHOST,
+                                    size = ButtonSize.SM,
+                                    enabled = !bulkRemovingReps,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                AppButton(
+                                    text = "Remove rep role",
+                                    onClick = { bulkRemoveConfirmOpen = true },
+                                    variant = ButtonVariant.DANGER,
+                                    size = ButtonSize.SM,
+                                    icon = Icons.Outlined.Delete,
+                                    enabled = !bulkRemovingReps,
+                                )
+                            }
+                        }
+                    }
                     listOf("CR" to "Class Representative", "LR" to "Lady Representative").forEach { (seat, seatTitle) ->
                         val rep = repFor(seat)
                         val repProfile = rep?.profile
@@ -280,6 +369,14 @@ internal fun AdminRepsTab(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (rep != null) {
+                                        Checkbox(
+                                            checked = rep.rep.profileId in activeRepSelection,
+                                            onCheckedChange = { toggleRepSelected(rep.rep.profileId) },
+                                            colors = checkboxColors,
+                                        )
+                                        Spacer(Modifier.width(2.dp))
+                                    }
                                     Badge(seat, tone = if (seat == "CR") "accent" else "neutral")
                                     Spacer(Modifier.width(8.dp))
                                     Text(seatTitle, fontFamily = BodyFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = c.ink)

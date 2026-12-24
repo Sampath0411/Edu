@@ -4,12 +4,15 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.migration.Migration
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -53,19 +56,63 @@ interface PendingMarkDao {
     fun observeCountForUser(userId: String): Flow<Int>
 }
 
-@Database(entities = [PendingMarkEntity::class], version = 2, exportSchema = false)
+@Entity(tableName = "read_cache", indices = [Index(value = ["userId"])])
+data class ReadCacheEntity(
+    @PrimaryKey val key: String,
+    val userId: String,
+    val cacheKey: String,
+    val data: String,
+    val savedAt: Long,
+)
+
+@Dao
+interface ReadCacheDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(entity: ReadCacheEntity)
+
+    @Query("SELECT * FROM read_cache WHERE key = :key LIMIT 1")
+    suspend fun get(key: String): ReadCacheEntity?
+
+    @Query("DELETE FROM read_cache WHERE userId = :userId")
+    suspend fun deleteForUser(userId: String)
+
+    @Query("DELETE FROM read_cache WHERE userId != :userId")
+    suspend fun deleteOtherUsers(userId: String)
+
+    @Query("DELETE FROM read_cache")
+    suspend fun clear()
+}
+
+@Database(entities = [PendingMarkEntity::class, ReadCacheEntity::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun pendingMarkDao(): PendingMarkDao
+    abstract fun readCacheDao(): ReadCacheDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
+
+        /** Adds the offline read cache without touching queued attendance marks. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `read_cache` (" +
+                        "`key` TEXT NOT NULL, " +
+                        "`userId` TEXT NOT NULL, " +
+                        "`cacheKey` TEXT NOT NULL, " +
+                        "`data` TEXT NOT NULL, " +
+                        "`savedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`key`))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_read_cache_userId` ON `read_cache` (`userId`)")
+            }
+        }
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "student-attendance.db",
-            ).fallbackToDestructiveMigration().build().also { instance = it }
+            ).addMigrations(MIGRATION_2_3).build().also { instance = it }
         }
     }
 }

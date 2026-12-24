@@ -641,3 +641,177 @@ data class StoredQuickLogin(
     val deviceRef: String = "",
     val expiresAt: String? = null,
 )
+
+// --- Calendar, audit, delivery and bulk admin payloads ---------------------
+
+@Serializable
+data class CalendarSession(
+    val id: String = "",
+    val date: String = "",
+    @SerialName("period_no") val periodNo: Int = 1,
+    @SerialName("start_time") val startTime: String? = null,
+    @SerialName("end_time") val endTime: String? = null,
+    val room: String? = null,
+    val status: String = "held",
+    @SerialName("is_substitute") val isSubstitute: Boolean = false,
+    @SerialName("subject_id") val subjectId: String = "",
+    @SerialName("section_id") val sectionId: String = "",
+    @SerialName("subject_name") val subjectName: String? = null,
+    @SerialName("subject_code") val subjectCode: String? = null,
+    @SerialName("attendance_status") val attendanceStatus: String? = null,
+    @SerialName("record_id") val recordId: String? = null,
+)
+
+@Serializable
+data class HolidayUpsertResult(
+    val id: String = "",
+    @SerialName("section_id") val sectionId: String? = null,
+    val date: String = "",
+    val title: String = "",
+    val created: Boolean = false,
+)
+
+@Serializable
+data class HolidayDeleteResult(
+    val deleted: Int = 0,
+    val holidays: List<Holiday> = emptyList(),
+)
+
+@Serializable
+data class HolidayImportRow(
+    val date: String,
+    val title: String,
+    @SerialName("section_id") val sectionId: String? = null,
+)
+
+@Serializable
+data class HolidayImportError(
+    val row: Int = 0,
+    val date: String = "",
+    val title: String = "",
+    val error: String = "",
+)
+
+@Serializable
+data class HolidayImportResult(
+    val imported: Int = 0,
+    val updated: Int = 0,
+    val skipped: Int = 0,
+    val errors: List<HolidayImportError> = emptyList(),
+)
+
+@Serializable
+data class BulkMoveFailure(
+    @SerialName("student_id") val studentId: String = "",
+    @SerialName("reg_no") val regNo: String = "",
+    @SerialName("full_name") val fullName: String = "",
+    val error: String = "",
+)
+
+@Serializable
+data class BulkMoveResult(
+    val moved: List<MoveStudentResult> = emptyList(),
+    val failed: List<BulkMoveFailure> = emptyList(),
+    @SerialName("target_section") val targetSection: SectionLite = SectionLite(),
+    @SerialName("effective_on") val effectiveOn: String = "",
+)
+
+@Serializable
+data class AuditLogEntry(
+    val id: String = "",
+    @SerialName("source_id") val sourceId: Long = 0,
+    val kind: String = "admin",
+    @SerialName("occurred_at") val occurredAt: String = "",
+    @SerialName("actor_id") val actorId: String? = null,
+    @SerialName("actor_reg_no") val actorRegNo: String? = null,
+    @SerialName("actor_name") val actorName: String? = null,
+    @SerialName("section_id") val sectionId: String? = null,
+    @SerialName("section_name") val sectionName: String? = null,
+    @SerialName("student_id") val studentId: String? = null,
+    @SerialName("student_reg_no") val studentRegNo: String? = null,
+    @SerialName("student_name") val studentName: String? = null,
+    @SerialName("subject_name") val subjectName: String? = null,
+    @SerialName("subject_code") val subjectCode: String? = null,
+    @SerialName("session_date") val sessionDate: String? = null,
+    @SerialName("period_no") val periodNo: Int? = null,
+    @SerialName("old_status") val oldStatus: String? = null,
+    @SerialName("new_status") val newStatus: String? = null,
+    val reason: String? = null,
+    val details: JsonElement? = null,
+)
+
+@Serializable
+data class AuditLogResult(
+    val total: Int = 0,
+    val rows: List<AuditLogEntry> = emptyList(),
+    val limit: Int = 50,
+    val offset: Int = 0,
+)
+
+@Serializable
+data class DeliveryCounts(
+    val pending: Int = 0,
+    val sent: Int = 0,
+    val failed: Int = 0,
+    val skipped: Int = 0,
+)
+
+@Serializable
+data class NotificationDelivery(
+    val id: Long = 0,
+    @SerialName("notification_id") val notificationId: String = "",
+    val channel: String = "push",
+    val status: String = "pending",
+    @SerialName("attempted_at") val attemptedAt: String = "",
+    val error: String? = null,
+    val attempts: Int = 0,
+    @SerialName("locked_until") val lockedUntil: String? = null,
+    @SerialName("notification_type") val notificationType: String = "general",
+    val title: String = "",
+    val body: String = "",
+    val link: String? = null,
+    @SerialName("notification_created_at") val notificationCreatedAt: String = "",
+    @SerialName("profile_id") val profileId: String = "",
+    @SerialName("reg_no") val regNo: String = "",
+    @SerialName("full_name") val fullName: String = "",
+    @SerialName("contact_email") val contactEmail: String? = null,
+    @SerialName("section_name") val sectionName: String? = null,
+)
+
+@Serializable
+data class NotificationDeliveryResult(
+    val total: Int = 0,
+    val rows: List<NotificationDelivery> = emptyList(),
+    val counts: DeliveryCounts = DeliveryCounts(),
+    val limit: Int = 50,
+    val offset: Int = 0,
+)
+
+@Serializable
+data class DeliveryRetryResult(
+    val retried: Int = 0,
+    val skipped: Int = 0,
+    @SerialName("retried_ids") val retriedIds: List<Long> = emptyList(),
+)
+
+@Serializable
+data class BulkResetRow(
+    @SerialName("profile_id") val profileId: String = "",
+    @SerialName("reg_no") val regNo: String? = null,
+    @SerialName("full_name") val fullName: String? = null,
+    @SerialName("temp_password") val tempPassword: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class BulkResetResult(
+    val results: List<BulkResetRow> = emptyList(),
+    val reset: Int = 0,
+    val failed: Int = 0,
+)
+
+@Serializable
+data class RepBulkRemoveResult(
+    val removed: List<BulkRemoveItem> = emptyList(),
+    val failed: List<BulkRemoveFailure> = emptyList(),
+)

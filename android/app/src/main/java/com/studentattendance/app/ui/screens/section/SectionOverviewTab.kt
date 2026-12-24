@@ -79,6 +79,8 @@ import com.studentattendance.app.ui.components.SegmentOption
 import com.studentattendance.app.ui.components.SelectOption
 import com.studentattendance.app.ui.components.StatBlock
 import com.studentattendance.app.ui.components.useAsync
+import com.studentattendance.app.ui.components.useCachedAsync
+import com.studentattendance.app.ui.components.useCachedAsyncOr
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.MonoFont
@@ -118,10 +120,10 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
     val scope = rememberCoroutineScope()
     val timezone = state.settings.timezone
 
-    val overviewHandle = useAsync("section-overview", sectionId, state.dataVersion) {
+    val overviewHandle = useCachedAsync(vm, "overview:$sectionId", sectionId, state.dataVersion) {
         vm.api.getSectionOverview(sectionId)
     }
-    val disputesHandle = useAsync("section-disputes", sectionId, state.dataVersion) {
+    val disputesHandle = useCachedAsync(vm, "disputes:section:$sectionId", sectionId, state.dataVersion) {
         vm.api.fetchRepDisputes()
     }
     val suspiciousHandle = useAsync("section-suspicious", state.dataVersion) {
@@ -133,23 +135,11 @@ internal fun SectionOverviewTab(vm: AppViewModel, state: AppUiState, sectionId: 
             null
         }
     }
-    val sectionsHandle = useAsync("section-all-list", state.dataVersion) {
-        try {
-            vm.api.fetchSections()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            emptyList()
-        }
+    val sectionsHandle = useCachedAsyncOr(vm, "sections", emptyList(), state.dataVersion) {
+        vm.api.fetchSections()
     }
-    val repsHandle = useAsync("section-reps", sectionId, state.dataVersion) {
-        try {
-            vm.api.fetchSectionReps(sectionId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            emptyList()
-        }
+    val repsHandle = useCachedAsyncOr(vm, "reps:$sectionId", emptyList(), sectionId, state.dataVersion) {
+        vm.api.fetchSectionReps(sectionId)
     }
     val repSeats = remember(repsHandle.dataOrNull) {
         (repsHandle.dataOrNull ?: emptyList()).associate { it.rep.profileId to it.rep.repType }

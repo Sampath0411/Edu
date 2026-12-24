@@ -63,7 +63,8 @@ import com.studentattendance.app.ui.components.RiskPill
 import com.studentattendance.app.ui.components.SectionTitle
 import com.studentattendance.app.ui.components.key
 import com.studentattendance.app.ui.components.roleLabel
-import com.studentattendance.app.ui.components.useAsync
+import com.studentattendance.app.ui.components.useCachedAsync
+import com.studentattendance.app.ui.components.useCachedAsyncOr
 import com.studentattendance.app.ui.theme.AppTheme
 import com.studentattendance.app.ui.theme.BodyFont
 import com.studentattendance.app.ui.theme.DisplayFont
@@ -96,33 +97,21 @@ fun StudentHomeScreen(vm: AppViewModel, state: AppUiState, go: (String) -> Unit)
     val tz = state.settings.timezone
     val today = todayIn(tz)
 
-    val attendanceHandle = useAsync("my-attendance", profile?.id, state.dataVersion, tz) { vm.api.fetchMyAttendance() }
-    val timetableHandle = useAsync("home-timetable", sectionId, state.dataVersion) {
+    val attendanceHandle = useCachedAsync(vm, "my-attendance", profile?.id, state.dataVersion, tz) { vm.api.fetchMyAttendance() }
+    val timetableHandle = useCachedAsyncOr(vm, "timetable:$sectionId", emptyList(), sectionId, state.dataVersion) {
         if (sectionId == null) emptyList() else vm.api.fetchTimetable(sectionId)
     }
-    val subjectsHandle = useAsync("home-subjects", sectionId, state.dataVersion) {
+    val subjectsHandle = useCachedAsyncOr(vm, "subjects:$sectionId:true", emptyList(), sectionId, state.dataVersion) {
         if (sectionId == null) emptyList() else vm.api.fetchSubjects(sectionId, true)
     }
-    val holidaysHandle = useAsync("holidays", state.dataVersion) {
-        try {
-            vm.api.fetchHolidays()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            emptyList()
-        }
+    val holidaysHandle = useCachedAsyncOr(vm, "holidays", emptyList(), state.dataVersion) {
+        vm.api.fetchHolidays()
     }
-    val sessionsHandle = useAsync("home-sessions", sectionId, today, state.dataVersion) {
+    val sessionsHandle = useCachedAsyncOr(vm, "sessions:$sectionId:$today:$today", emptyList(), sectionId, today, state.dataVersion) {
         if (sectionId == null) emptyList() else vm.api.fetchSectionSessions(sectionId, today, today)
     }
-    val notificationsHandle = useAsync("home-notifications", profile?.id, state.dataVersion) {
-        try {
-            vm.api.fetchNotifications()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            emptyList()
-        }
+    val notificationsHandle = useCachedAsyncOr(vm, "notifications", emptyList(), profile?.id, state.dataVersion) {
+        vm.api.fetchNotifications()
     }
 
     var quickBusy by remember { mutableStateOf(false) }

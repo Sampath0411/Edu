@@ -63,13 +63,15 @@ import type { OverviewStudent, RepAddStudentResult } from '../../types';
 import { attendancePercentRounded, riskState, type RiskState } from '../../lib/attendance';
 import { formatDate, formatTimestamp, timeAgo } from '../../lib/dates';
 import { SectionNotices } from './SectionNotices';
+import { SectionCalendar } from './SectionCalendar';
 import { SectionTimetable } from './SectionTimetable';
 
 type RosterFilter = 'all' | 'watch' | 'safe';
-type SectionTab = 'overview' | 'timetable' | 'notices';
+type SectionTab = 'overview' | 'calendar' | 'timetable' | 'notices';
 
 const SECTION_TABS: { value: SectionTab; label: string; icon: typeof Users }[] = [
   { value: 'overview', label: 'Overview', icon: Users },
+  { value: 'calendar', label: 'Calendar', icon: CalendarDays },
   { value: 'timetable', label: 'Timetable', icon: CalendarDays },
   { value: 'notices', label: 'Notices', icon: Megaphone },
 ];
@@ -296,7 +298,8 @@ export default function RepSectionPage() {
   }
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
-  const tab: SectionTab = tabParam === 'timetable' || tabParam === 'notices' ? tabParam : 'overview';
+  const tab: SectionTab =
+    tabParam === 'calendar' || tabParam === 'timetable' || tabParam === 'notices' ? tabParam : 'overview';
 
   function selectTab(next: SectionTab) {
     setSearchParams(next === 'overview' ? {} : { tab: next }, { replace: true });
@@ -819,6 +822,10 @@ export default function RepSectionPage() {
           )}
         </Card>
       </section>
+        </div>
+      ) : tab === 'calendar' ? (
+        <div role="tabpanel" id="section-panel-calendar" aria-labelledby="section-tab-calendar">
+          <SectionCalendar sectionId={sectionId} />
         </div>
       ) : tab === 'timetable' ? (
         <div role="tabpanel" id="section-panel-timetable" aria-labelledby="section-tab-timetable">
