@@ -1,3 +1,7 @@
+## What's new in 1.4.0
+
+- **Student ID card** - the personal QR in Settings is now a polished, flippable student ID card on web and Android. Tap the card to flip between the front (photo or initials, name, register number, section and overall attendance percentage) and the back (your personal QR code encoding `student-attendance:student:<reg_no>`). Add an optional photo from your device (stored locally only), then save or share a two-sided PNG image of the card.
+
 ## What's new in 1.3.0
 
 - **Offline read cache** - students and CR/LR representatives can open their attendance, timetable, notices, calendar and section screens without a connection. The app shows the last saved data with an "Offline — showing data saved" banner, clears cached data on sign-out or account switch, and keeps admin tools and reports online-only.

@@ -36,7 +36,7 @@ import {
   cx,
 } from '../components/ui';
 import { ConfirmDialog, Modal, useToast } from '../components/overlays';
-import { StudentQrCard } from '../components/StudentQrCard';
+import { StudentIdCard } from '../components/StudentIdCard';
 import { queryKeys, useNotificationPreferences, useSection } from '../hooks/queries';
 import { errorMessage, updateNotificationPreferences } from '../lib/api';
 import { STATIC_QUERY_STALE_TIME_MS } from '../lib/sync';
@@ -372,7 +372,7 @@ export default function SettingsPage() {
 
       {/* Profile — students get their real personal QR combined with identity */}
       {profile.role === 'student' ? (
-        <StudentQrCard profile={profile} />
+        <StudentIdCard key={profile.id} profile={profile} />
       ) : (
         <section aria-label="Profile">
           <GroupLabel title="Profile" />

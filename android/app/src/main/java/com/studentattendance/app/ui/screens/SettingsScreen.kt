@@ -207,7 +207,7 @@ fun SettingsScreen(vm: AppViewModel, state: AppUiState) {
 
         if (profile.isStudent) {
             Spacer(Modifier.height(24.dp))
-            StudentQrCard(profile = profile)
+            StudentIdCard(vm = vm, profile = profile, section = section, state = state)
         }
 
         Spacer(Modifier.height(24.dp))
